@@ -31,6 +31,9 @@
 | KPI-006 | 在线总显存峰值目标 ≤7168 MiB | 同时运行控制台和播报，每秒采样整卡已用显存，先记录桌面空闲基线。另报 CPU、内存、GPU 利用率与功耗可读值 |
 | KPI-007 | 四类分类与报警实验有可复算结果 | 分类交付每类 precision、recall、F1 和宏平均、混淆矩阵。业务交付 FPR、召回、抖动、漏报清单和消融差值，见第 14 节 |
 | KPI-008 | 源码压缩包 ≤500 MB | 记录最终压缩包字节数和文件清单，按 500,000,000 字节核验。权重、原始视频、数据库、抓拍、缓存、虚拟环境和编译产物单独保存 |
+| KPI-009 | 冻结 benchmark matrix 的用例执行覆盖率 100% | 每个已冻结用例都要有 benchmark_manifest、输入/配置/模型版本、目标值、实测值、分母、状态和复测记录；已执行用例数除以冻结用例总数，输出到 artifacts/<run_id>/benchmarks/ |
+| KPI-010 | 必需 test 的证据完整率 100% | 每条测试记录 test_id、命令、工作目录、shell、环境、返回码、期望、实际、责任人、复核人和状态；字段齐全的测试数除以必需测试总数，输出到 artifacts/<run_id>/tests/ |
+| KPI-011 | 关键链路 tracelog 关联覆盖率 100% | 以 benchmark 和集成测试中发布的 event_id 为分母，能按 frame_id → event_id → SQLite → WS/feedback 或已记录失败路径闭合追踪的事件数为分子，输出到 artifacts/<run_id>/tracelog/ |
 
 ## 3. 产品范围与优先级
 
@@ -266,6 +269,18 @@ M0 控制端已经返回设备状态中的可空 config_version，并在告警�
 - 业务日志关联 `run_id`、`device_id`、`frame_id` 和 `event_id`，按 UTC 保存采样、完成推理、发布、接收、提交、页面到达及播报结果。记录丢帧、断流、重连、重复、版本拦截和丢弃原因。控制 API 的 `received_at` 表示接收入库阶段，精确总线延迟单独测量。
 - 建议每轮证据含 `inputs.csv`、`config.json`、`events.jsonl`、`resources.csv`、`metrics.json`、曲线、测试回放时间表与去标识化截图。保留版本号、命令、随机种子及复算说明。
 
+### 12.1 Benchmark、test 与 tracelog 工作包
+
+三类产物是每个阶段的正式交付物，不能只在报告中概述。它们必须使用同一 run_id、测试矩阵版本和配置/模型版本，并在阶段门前由主责人生成、复核人按原命令复核。当前仓库只定义格式和门槛，尚未因此宣称任何实测结果已完成。
+
+| 产物 | 最低内容 | 统一归档路径 | 阶段门要求 |
+| --- | --- | --- | --- |
+| benchmark | 冻结用例 ID、输入哈希、配置版本、模型/标定版本、目标值、实测值、分母、provider、异常、复测结果和汇总脚本 | artifacts/<run_id>/benchmarks/，至少含 benchmark_manifest.json、results.csv、summary.md | 只允许从冻结矩阵执行。缺样或分母为零写 N/A 及原因，有样本但未达目标写实测值和未达状态 |
+| test | test_id、类别、前置条件、PowerShell 命令、工作目录、shell、环境、返回码、期望、实际、责任人、复核人、状态和证据链接 | artifacts/<run_id>/tests/，至少含 test_manifest.json、results.jsonl、commands/ | 必需测试全部有记录。失败、跳过和 N/A 必须写原因与下一步，不能用空白代替 |
+| tracelog | run_id、test_id、UTC 时间、组件、frame_id、event_id、config_version、model_version、expected、actual、result、reason，以及输入、推理、MQTT、SQLite、WS、feedback 的阶段时间 | artifacts/<run_id>/tracelog/，至少含 JSONL、schema 和 index | 关键事件按 frame_id → event_id → SQLite → WS/feedback 或失败路径闭合。链路中断必须记录断点、原因和恢复结果 |
+
+benchmark 负责“测什么以及测得多少”，test 负责“怎样执行和返回什么”，tracelog 负责“同一次运行怎样串起帧、事件、数据库和反馈”。三者必须互相引用 test_id、event_id 或证据路径，任何单独文件都不能作为完整验收证据。
+
 ## 13. 测试与验收矩阵
 
 | ID | 测试步骤及通过条件 | 证据与责任人 |
@@ -282,6 +297,7 @@ M0 控制端已经返回设备状态中的可空 config_version，并在告警�
 | AC-010 | 目标机按第 2 节连续运行 30 分钟，采集 FPS、P95、CPU、显存和实际 provider，逐项核对 KPI-004 至 KPI-006 | 任务管理器、nvidia-smi、性能日志，A |
 | AC-011 | 从干净目录按手册准备离线包、配置和模型，复测启动与样例。检查压缩包不含敏感数据、权重及编译产物，达到 KPI-008 | 依赖、授权、文件清单、包大小，B |
 | AC-012 | 正文 ≥20 页且满足第 18 节六章要求。两人独立心得和自评分齐备，演示视频真人配音且能看到完整业务动作 | 最终报告、视频及素材索引，双方 |
+| AC-013 | 冻结 benchmark matrix 后逐项执行。每条必需 test 有命令、工作目录、返回码、期望/实际和复核记录。对 benchmark 与集成测试发布的事件，tracelog 能关联帧、事件、SQLite、WS/feedback 或记录失败路径。未执行项不得标记完成 | artifacts/<run_id>/benchmarks、tests、tracelog 的 manifest、结果、索引和复核签收，双方 |
 
 ## 14. 实验设计与评价
 
@@ -368,6 +384,7 @@ A 为组长，负责数据、训练、视觉、标定、视频源和算法实验
 | 数据建模与判定 | FR-004–010、FR-020，NFR-001、002、006 | AC-003–005、010，训练导出、标定与消融证据 |
 | 控制与协作 | FR-011–017、FR-021–023，NFR-004、008、009 | AC-006–009，契约、事务、处置与异常录屏 |
 | 约束与责任 | FR-019–020，NFR-006、007、008 | AC-011、012，授权、成本、能耗和交付清单 |
+| Benchmark、test 与 tracelog | FR-001–023，NFR-001–010 | AC-013、KPI-009–011，冻结矩阵、测试清单、命令返回码、链路索引和复核签收 |
 | 扩展验证 | FR-024 | 可选的浏览器视频路径，独立记录延迟和资源 |
 
 ## 20. 发布检查
@@ -376,4 +393,7 @@ A 为组长，负责数据、训练、视觉、标定、视频源和算法实验
 - [ ] A 完成自录授权、测试清单、真实权重和导出校验，冻结标定版本、标签顺序和输入尺寸。
 - [ ] A、B 完成实机答辩路径、VLC 并行播放、故障恢复和真实语音动画，按 AC 逐项附证据。
 - [ ] 双方复算指标并标注未达项目，整理 GPU 后端证据和 30 分钟稳定性记录。
+- [ ] 冻结 benchmark matrix 的所有必需用例均有结果或有原因明确的 N/A，目标与实测值分开记录。
+- [ ] 必需 test 的命令、工作目录、shell、返回码、期望/实际、责任人和复核人均已归档。
+- [ ] tracelog 能将关键事件从 frame_id 关联到 event_id、SQLite、WS/feedback 或可解释的失败路径，索引与 schema 已归档。
 - [ ] B 核实课程原件、报告正文、两人独立心得及自评分、真人配音视频、源码包与离线依赖清单。

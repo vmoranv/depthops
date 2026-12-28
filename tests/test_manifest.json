@@ -1,0 +1,34 @@
+{
+    "schema_version": "1.0",
+    "name": "depthops-required-tests",
+    "stage": "M0",
+    "tests": [
+        {
+            "test_id": "unit-tracelog",
+            "name": "trace logger unit and contract tests",
+            "category": "unit_contract",
+            "preconditions": [
+                "Python interpreter is available",
+                "repository dependencies are installed"
+            ],
+            "owner": "B",
+            "reviewer": "A",
+            "evidence_path": "artifacts/<run_id>/tests/",
+            "next_step": null,
+            "command": [
+                "{python}",
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                "tests",
+                "-p",
+                "test_*.py",
+                "-v"
+            ],
+            "cwd": ".",
+            "timeout_sec": 120,
+            "expected_returncode": 0
+        }
+    ]
+}

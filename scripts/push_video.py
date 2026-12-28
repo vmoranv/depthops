@@ -8,7 +8,9 @@ from pathlib import Path
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="将本地视频或 Windows 摄像头推送至 RTSP")
+    parser = argparse.ArgumentParser(
+        description="将本地视频或 Windows 摄像头推送至 RTSP"
+    )
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--file", type=Path, help="循环回放的视频文件")
     source.add_argument("--camera", help="DirectShow 视频设备名")

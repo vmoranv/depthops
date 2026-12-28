@@ -25,3 +25,4 @@
 | --- | --- | --- | --- | --- | --- |
 | CHG-001 | 2026-12-28 | 初始化六容器工程骨架，补充 M0–M6 路线图和项目执行计划 | Compose、文档、控制链 | 待归档到 artifacts/<run_id>/ | accepted |
 | CHG-002 | 2026-12-28 | 宿主 RTSP、MQTT、控制 API、视觉和 Web 端口全部参数化，支持隔离项目并行验证 | Compose、环境模板、推流与 smoke 脚本 | 待归档到 artifacts/<run_id>/ | accepted |
+| CHG-003 | 2026-12-28 | 增加 benchmark、test、tracelog 基建，统一 run_id、环境与实验元数据、测试跳过记录、证据目录和关键事件链路 | RPD、路线图、项目计划、脚本和测试入口 | 待归档到 artifacts/<run_id>/{benchmarks,tests,tracelog}/ | accepted |

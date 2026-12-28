@@ -42,3 +42,6 @@ python scripts/smoke_test.py --publish
 | [项目路线图](docs/roadmap.md) | M0–M6 阶段目标、证据门槛、依赖和发布节奏 |
 | [项目执行计划](docs/project-plan.md) | 工作分解、20 个工作日安排、风险、变更和发布清单 |
 | [项目变更记录](docs/change-log.md) | 影响契约、模型、标定和部署的变更编号与复测证据 |
+| [Benchmark 基建](benchmarks/README.md) | 冻结测量矩阵、命令重复执行和 P50/P95 汇总 |
+| [测试基建](tests/README.md) | 单元、契约、集成、回放、故障和长跑测试入口 |
+| [Trace Log 基建](tracelog/README.md) | JSONL 事件格式、run_id 关联和链路校验 |

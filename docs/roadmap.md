@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 项目 | 基于单目深度与姿态识别的智能值守告警系统 |
-| 版本 | roadmap v1.0 |
+| 版本 | roadmap v1.1 |
 | 规划日期 | 2026-12-28 |
 | 当前阶段 | M0 进行中（工程骨架已完成，运行证据待归档），M1–M6 待按证据推进 |
 | 规划基线 | [RPD](../spec/rpd.md)、[技术栈调研](../spec/tech-stack.md)、[运行手册](runbook.md)、[项目计划](project-plan.md) |
@@ -13,18 +13,19 @@
 M0 已形成可启动的六容器工程骨架。默认 Compose 与 GPU 覆盖文件可以解析，MediaMTX、Mosquitto、视觉服务、控制 API、Web 控制台和反馈适配器可以在固定网络中启动。模拟 MQTT 事件可以完成校验、幂等入库、WebSocket 通知、反馈受理、人工确认和重启后查询。RTSP 媒体传输的双读 smoke 已验证，但视觉服务仍是 bootstrap stub，尚未完成 M1 所要求的视觉节点持续消费。本次初始化尚未把这些运行结果持久化到具体的 artifacts/<run_id>/ 目录，因此 M0 仍处于证据待归档状态。
 
 视觉服务目前仍返回 ready=false。真实 RTSP 抽帧、MediaPipe 在线关键点、四类自训时序分类头、Depth Anything V2 Small 在线推理、机位标定、触发帧 JPEG、真实中文语音和虚拟形象动作尚未交付。下表中的指标是阶段门槛或实验目标，不能当作已经取得的结果。
+benchmark、test、tracelog 的脚本和目录可以先以骨架形式存在，但三类工作包尚未完成验收，运行证据仍未执行或归档。路线图只规定其格式、依赖、门槛和证据路径，工作区骨架不等同于阶段完成。
 
 ## 阶段总览
 
 | 阶段 | 时间窗 | 主责 | 阶段目标 | 输入依赖 | 主要交付物 | 验收门槛 | 证据位置 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| M0 | D1–2 | A+B | 建立可复现工程骨架和控制链 | 题目、硬件约束、RPD | Compose、配置模板、接口、SQLite、控制台、运行手册、模型清单 | Compose 解析，六容器健康，视觉健康明确记录 ready=false，模拟事件从 MQTT 到数据库、WS 和反馈适配器，重复 UUID 只保留一行 | 待归档到 artifacts/<run_id>/ 的 smoke 输出、配置解析结果和视觉健康响应 | 进行中 |
-| M1 | D3–5 | A 主、B 协 | 固定输入源和可授权测试素材 | M0 推流入口、素材许可 | 四类回放清单、授权索引、摄像头与 MP4 推流记录 | AC-002，通过 TCP 让 VLC 和视觉双读至少 10 分钟，片段切换不串窗 | artifacts/<run_id>/inputs、媒体日志、ffprobe 记录 | 待开始 |
-| M2 | D6–10 | A | 完成姿态分类训练、导出和深度标定 | M1 冻结素材、标签协议、模型清单 | 特征缓存、训练脚本、ONNX 权重、曲线、混淆矩阵、锚点标定文件 | AC-003 和 AC-004，数据按人员或会话拆分无交集，远中近锚点各至少 30 个样本且单调，导出前后标签一致 | artifacts/<run_id>/metrics、models 旁路包、标定摘要 | 待开始 |
-| M3 | D8–12 | A 主、B 协 | 把真实视觉推理接入事件闭环 | M2 权重和标定、M0 API 与 MQTT 契约 | RTSP 抽帧、关键点、分类、深度、状态机、抓拍、心跳和配置同步 | AC-005，逐帧轨迹可复核，双阈值、连续计数、升级、解除、冷却和撤防行为一致 | state_trace.jsonl、心跳、抓拍、事件对账 | 待开始 |
-| M4 | D6–12 | B | 完成反馈、统计和留存能力 | M0 已冻结的事件 schema、反馈适配器和数据库字段。M3 真实事件作为 D11–12 的集成输入 | 虚拟形象播报组件适配、中文语音、反馈日志、统计 API、抓拍读取和清理任务 | WARN、HIGH、IDLE 映射可复现，失败原因入库，重启后反馈与抓拍索引一致 | feedback_logs、接口响应、留存清理日志 | 待开始 |
-| M5 | D13–17 | B 主、A 协 | 完成处置界面和故障闭环 | M3 真实事件、M4 反馈和统计 | 实时看板、时间筛选、确认、冲突恢复、故障注入脚本、演示路径 | AC-006 至 AC-009，撤防即时拦截，WS 断线可补偿，推流、Broker、反馈和抓拍故障可恢复或可解释降级 | 故障时间线、浏览器录屏、API 对账 | 待开始 |
-| M6 | D18–20 | A+B | 固定资源、完成实验并形成课程交付 | M5 稳定版本、完整测试集 | 30 分钟稳定性记录、FPR/召回/消融、资源图表、报告、视频、干净复现包 | AC-010 至 AC-012，KPI-001 至 KPI-008 逐项标注实测值或 N/A 原因，正文不少于 20 页 | artifacts/<run_id>/、报告源文件、演示视频、发布清单 | 待开始 |
+| M0 | D1–2 | A+B | 建立可复现工程骨架和控制链 | 题目、硬件约束、RPD | Compose、配置模板、接口、SQLite、控制台、运行手册、模型清单、三类证据模板 | Compose 解析，六容器健康，视觉健康明确记录 ready=false，模拟事件从 MQTT 到数据库、WS 和反馈适配器，重复 UUID 只保留一行，benchmark/test/tracelog schema 可校验 | 待归档到 artifacts/<run_id>/ 的 smoke、测试清单、bootstrap tracelog 和配置解析结果 | 进行中 |
+| M1 | D3–5 | A 主、B 协 | 固定输入源和可授权测试素材 | M0 推流入口、素材许可 | 四类回放清单、授权索引、摄像头与 MP4 推流记录、媒体 benchmark | AC-002，通过 TCP 让 VLC 和视觉双读至少 10 分钟，片段切换不串窗，媒体用例有 test 结果和边界 tracelog | artifacts/<run_id>/inputs、benchmarks、tests、tracelog、媒体日志、ffprobe 记录 | 待开始 |
+| M2 | D6–10 | A | 完成姿态分类训练、导出和深度标定 | M1 冻结素材、标签协议、模型清单 | 特征缓存、训练脚本、ONNX 权重、曲线、混淆矩阵、锚点标定文件、模型 benchmark | AC-003 和 AC-004，数据按人员或会话拆分无交集，远中近锚点各至少 30 个样本且单调，导出前后标签一致，导出/标定 test 和模型 tracelog 齐全 | artifacts/<run_id>/metrics、benchmarks、tests、tracelog、models 旁路包、标定摘要 | 待开始 |
+| M3 | D8–12 | A 主、B 协 | 把真实视觉推理接入事件闭环 | M2 权重和标定、M0 API 与 MQTT 契约 | RTSP 抽帧、关键点、分类、深度、状态机、抓拍、心跳和配置同步 | AC-005，逐帧轨迹可复核，双阈值、连续计数、升级、解除、冷却和撤防行为一致，测试结果与 frame/event tracelog 互相引用 | artifacts/<run_id>/benchmarks、tests、tracelog、心跳、抓拍、事件对账 | 待开始 |
+| M4 | D6–12 | B | 完成反馈、统计和留存能力 | M0 已冻结的事件 schema、反馈适配器和数据库字段。M3 真实事件作为 D11–12 的集成输入 | 虚拟形象播报组件适配、中文语音、反馈日志、统计 API、抓拍读取和清理任务 | WARN、HIGH、IDLE 映射可复现，失败原因入库，重启后反馈与抓拍索引一致，反馈 test 和受理/失败 tracelog 齐全 | artifacts/<run_id>/benchmarks、tests、tracelog、feedback_logs、接口响应、留存清理日志 | 待开始 |
+| M5 | D13–17 | B 主、A 协 | 完成处置界面和故障闭环 | M3 真实事件、M4 反馈和统计 | 实时看板、时间筛选、确认、冲突恢复、故障注入脚本、演示路径、故障 benchmark | AC-006 至 AC-009，撤防即时拦截，WS 断线可补偿，推流、Broker、反馈和抓拍故障可恢复或可解释降级，故障 test/tracelog 有恢复对账 | artifacts/<run_id>/benchmarks、tests、tracelog、故障时间线、浏览器录屏、API 对账 | 待开始 |
+| M6 | D18–20 | A+B | 固定资源、完成实验并形成课程交付 | M5 稳定版本、完整测试集和冻结矩阵 | 30 分钟稳定性记录、FPR/召回/消融、资源图表、最终 benchmark/test/tracelog 索引、报告、视频、干净复现包 | AC-010 至 AC-013，KPI-001 至 KPI-011 逐项标注实测值或 N/A 原因，正文不少于 20 页 | artifacts/<run_id>/benchmarks、tests、tracelog、报告源文件、演示视频、发布清单 | 待开始 |
 
 ## 阶段门槛
 
@@ -36,6 +37,7 @@ M0 已形成可启动的六容器工程骨架。默认 Compose 与 GPU 覆盖文
 - 视觉健康接口明确返回 ready=false 或 bootstrap-stub，并把该响应归档到 M0 证据目录。
 - 发布同一 event_id 两次只写入一条告警，并只触发一次自动反馈。
 - 控制台可以布防、撤防、修改阈值、分页查询和确认告警。
+- 冻结三类证据的 schema 和最小字段，并用一条 bootstrap test 记录配置解析、健康检查和返回码；生成 bootstrap tracelog，但不把它当作真实视觉闭环证据。
 
 ### M1 输入和素材门
 
@@ -43,6 +45,7 @@ M0 已形成可启动的六容器工程骨架。默认 Compose 与 GPU 覆盖文
 - 每段素材记录来源、许可、拍摄或下载日期、标签区间、哈希和删除期限。
 - 文件推流和摄像头推流共用 live 路径。VLC 与视觉节点分别使用 TCP 读取同一发布者。
 - 每个评测片段有独立的开始和结束标记。循环回放、时间戳回退或重新发布时清空窗口，禁止跨段组窗。
+- 运行媒体 benchmark matrix，记录源文件哈希、推流配置、VLC/视觉读者、持续时间和丢帧结果。AC-002 的 test 记录命令与返回码，tracelog 记录片段边界和断流重连。
 
 ### M2 模型和标定门
 
@@ -50,6 +53,7 @@ M0 已形成可启动的六容器工程骨架。默认 Compose 与 GPU 覆盖文
 - 输出四类 precision、recall、F1、宏平均和混淆矩阵。标签顺序、输入形状和归一化规则写入模型清单。
 - 对 PyTorch 与 ONNX Runtime 做标签和数值一致性检查，导出图记录 opset、输入输出名、SHA-256 和 provider。
 - 固定机位远、中、近锚点分别采样并记录相对逆深度分布。近距分数方向、双阈值和标定版本必须可复算。
+- 模型与标定 benchmark、导出 test 和 provider 结果必须引用同一输入与版本。tracelog 记录模型版本、标定版本和异常样本，缺样时写 N/A 原因。
 
 ### M3 真实视觉门
 
@@ -57,6 +61,7 @@ M0 已形成可启动的六容器工程骨架。默认 Compose 与 GPU 覆盖文
 - 启动及每 2 秒读取配置，原子采用 config_version。版本变化清空判定历史并在心跳中报告。
 - 状态机按固定顺序处理撤防、活动告警升级或持续、安全解除、空闲冷却和新告警候选。
 - 抓拍采用临时文件写入后原子改名。写失败时事件仍发布，并把失败原因写入告警记录。
+- 每个逐帧状态测试都要有 test_id 和返回码，tracelog 能关联 frame_id、event_id、config_version、抓拍路径和 MQTT 发布结果。真实消费未发生前不得将此门标为通过。
 
 ### M4 反馈和留存门
 
@@ -64,6 +69,7 @@ M0 已形成可启动的六容器工程骨架。默认 Compose 与 GPU 覆盖文
 - 反馈适配器不可用时，告警落库和页面提醒继续工作，反馈状态标记失败。
 - 抓拍和反馈日志按配置期限清理，清理范围和删除数量有日志，统计数据保留去标识化汇总。
 - 统计接口与列表使用同一时间、设备、级别和处理状态条件。
+- 反馈受理、超时、失败和重试分别列为 test 用例，tracelog 对齐 event_id、feedback_logs 和页面状态，不能用适配器启动日志代替真实组件证据。
 
 ### M5 处置和故障门
 
@@ -72,6 +78,7 @@ M0 已形成可启动的六容器工程骨架。默认 Compose 与 GPU 覆盖文
 - 撤防后重复回放不产生新的业务告警和自动播报，重新布防从新窗口开始计数。
 - 中断 RTSP、MQTT、反馈服务和抓拍卷，记录检测、重连、丢弃、恢复和恢复后对账。
 - 重启 control-api 并重建容器后，告警、配置版本、人工确认状态、抓拍索引和反馈日志保持一致，结果与 AC-009 对账。
+- 故障 benchmark 只统计冻结故障矩阵中的用例，test 记录注入和恢复命令，tracelog 保留检测、重连、丢弃、恢复及恢复后对账的时间线。
 
 ### M6 课程交付门
 
@@ -80,6 +87,19 @@ M0 已形成可启动的六容器工程骨架。默认 Compose 与 GPU 覆盖文
 - KPI 有样本时必须记录实测值并标记是否达标。N/A 只用于分母为零、缺样或指标无定义，不能代替未达结果。
 - 运行一遍不依赖开发者缓存的干净复现，记录命令、版本、输入清单和异常处理。
 - 课程报告正文至少 20 页，包含六章结构、两位成员独立心得和自评、真人配音演示视频、授权和依赖清单。
+- 冻结 benchmark matrix 的覆盖率、必需 test 的证据完整率和关键 tracelog 关联覆盖率分别按 KPI-009 至 KPI-011 计算。没有结果的用例保持待执行或 N/A，不得写成通过。
+
+## Benchmark、test 与 tracelog 工作包
+
+三类工作包从 M0 开始建立格式，在 M1–M5 随阶段产物执行，在 M6 汇总。它们共享同一 run_id 和冻结矩阵版本，当前均为待执行项，不代表已有运行结果。
+
+| 工作包 | 主责 / 复核 | 前置依赖 | 主要输出 | 阶段门槛 | 证据路径 |
+| --- | --- | --- | --- | --- | --- |
+| Benchmark 基准实验 | A / B | 按用例依赖 M1 输入、M2 模型或 M3–M5 集成稳定版 | benchmark_manifest、results.csv、汇总报告、复算脚本 | 冻结用例全部执行，实测值、分母、provider、异常和复测结果齐全；缺样写 N/A | artifacts/<run_id>/benchmarks/ |
+| Test 契约与集成测试 | B / A | Compose、接口、推流、视觉、控制台和反馈入口 | test_manifest、results.jsonl、PowerShell 命令和返回码、失败说明 | 每条必需测试有命令、工作目录、shell、期望/实际、责任人和复核记录；失败或跳过有原因 | artifacts/<run_id>/tests/ |
+| Tracelog 链路记录 | A+B 交叉 | 视觉逐帧事件、控制 API、WS、feedback_logs | JSONL、schema、index、frame/event/DB/WS/feedback 对账 | 关键 event_id 能闭合追踪或记录可解释失败路径，配置/模型版本可定位 | artifacts/<run_id>/tracelog/ |
+
+M0 只验收三类 schema、manifest 模板和 bootstrap 记录。M1 起才允许将媒体或模型用例计入 benchmark coverage。M3 之后才有真实视觉链路的 frame_id，视觉服务仍为 bootstrap stub 时不得把 tracelog 写成真实推理结果。M6 评审同时检查三类目录、索引和复核签收。
 
 ## 关键路径和并行关系
 
@@ -141,7 +161,7 @@ A 线必须先冻结授权数据、标签顺序和输入尺寸，再交付权重
 
 ## 证据索引规则
 
-每次实验使用独立的 artifacts/<run_id>/ 目录，至少保存 inputs、config、events、resources、metrics、logs、screenshots、commands 和 versions。原始视频、模型权重、数据库、抓拍和缓存不进入源码提交。每条 AC 和 KPI 在阶段完成时填写证据相对路径、复算命令和复核人。N/A 只用于分母为零、缺样或指标无定义的情况，有样本但未达到目标时必须记录实测值并标记未达。没有证据的阶段不得标记为完成。
+每次实验使用独立的 artifacts/<run_id>/ 目录，至少保存 inputs、config、events、resources、metrics、logs、screenshots、commands、versions、benchmarks、tests 和 tracelog。benchmark 目录保存冻结矩阵、manifest、结果表和汇总，tests 目录保存命令、返回码、期望/实际和复核记录，tracelog 目录保存 JSONL、schema、index 及 frame/event/数据库/WS/feedback 对账。原始视频、模型权重、数据库、抓拍和缓存不进入源码提交。每条 AC、KPI 和工作包在阶段完成时填写证据相对路径、复算命令和复核人。N/A 只用于分母为零、缺样或指标无定义的情况，有样本但未达到目标时必须记录实测值并标记未达。没有三类证据或证据索引的阶段不得标记为完成。
 
 ## 课程报告和演示顺序
 

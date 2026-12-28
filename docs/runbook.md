@@ -12,6 +12,7 @@ docker compose up -d --build --wait
 docker compose ps
 docker compose port web-console 80
 python scripts/smoke_test.py
+python -m unittest discover -s tests -p "test_*.py" -v
 ~~~
 
 预期六个容器 healthy。按 `docker compose port` 打印的地址访问控制台，例如 [本机 18080](http://127.0.0.1:18080) 或 [模板默认 8080](http://127.0.0.1:8080)。`/api/health` 中 `mqtt_connected=true`。视觉探针返回 `bootstrap-stub`，处理帧数为 0。仅模拟联调时无需下载模型。并行项目必须同时设置 RTSP_HOST_PORT、MQTT_HOST_PORT、CONTROL_API_HOST_PORT、VISION_HOST_PORT、WEB_PORT 和 GUARD_PREFIX。
@@ -22,6 +23,7 @@ python scripts/smoke_test.py
 
 ~~~bash
 python scripts/smoke_test.py --publish
+python scripts/run_benchmark.py --name smoke --stage M0 --repeat 3 -- python scripts/smoke_test.py
 docker compose exec -T control-api python -c 'from urllib.request import urlopen; print(urlopen("http://feedback-service:9000/api/feedback/state").read().decode())'
 ~~~
 
