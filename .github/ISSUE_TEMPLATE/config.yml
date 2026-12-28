@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 运行与复核手册
+    url: https://github.com/vmoranv/depthops/blob/master/docs/runbook.md
+    about: 先检查本地启动、隔离项目和故障恢复步骤
+  - name: 项目治理规范
+    url: https://github.com/vmoranv/depthops/blob/master/docs/repository-governance.md
+    about: 查看分支、提交、Issue、PR 和发布规则

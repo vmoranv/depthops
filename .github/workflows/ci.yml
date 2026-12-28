@@ -1,0 +1,64 @@
+name: quality
+
+on:
+  push:
+    branches:
+      - master
+      - "feat/**"
+      - "fix/**"
+      - "docs/**"
+      - "exp/**"
+      - "test/**"
+      - "benchmark/**"
+      - "chore/**"
+  pull_request:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install quality tools
+        run: python -m pip install --upgrade pip ruff
+
+      - name: Ruff check
+        run: ruff check .
+
+      - name: Ruff format check
+        run: ruff format --check .
+
+      - name: Compile Python sources
+        run: python -m compileall -q services scripts tests tracelog
+
+      - name: Unit tests
+        run: python -m unittest discover -s tests -p "test_*.py"
+
+      - name: Validate JSON manifests and schema
+        run: >-
+          python -c "import json; from pathlib import Path; [json.loads(p.read_text(encoding='utf-8')) for p in [Path('tests/test_manifest.json'), Path('tracelog/schema.json')]]"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Check web console JavaScript
+        run: node --check services/web-console/console.js
+
+      - name: Validate default Compose configuration
+        run: docker compose config --quiet
+
+      - name: Validate GPU Compose configuration
+        run: docker compose -f docker-compose.yml -f compose.gpu.yml config --quiet

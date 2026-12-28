@@ -1,0 +1,45 @@
+name: 功能请求
+description: 提出可验证的新功能或工程改进
+title: "[feature] "
+labels:
+  - "type:feature"
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决的问题
+      description: 说明使用场景、现状和影响。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案
+      description: 描述接口、数据、页面或服务行为。
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 使用可测量的 AC/KPI 或复现步骤。
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: 影响与兼容性
+      description: 说明 RPD、API、模型、配置、性能、隐私和回滚影响。
+  - type: dropdown
+    id: area
+    attributes:
+      label: 影响范围
+      options:
+        - vision
+        - control
+        - infra
+        - web
+        - benchmark
+        - docs
+    validations:
+      required: true

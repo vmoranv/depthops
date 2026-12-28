@@ -45,3 +45,11 @@ python scripts/smoke_test.py --publish
 | [Benchmark 基建](benchmarks/README.md) | 冻结测量矩阵、命令重复执行和 P50/P95 汇总 |
 | [测试基建](tests/README.md) | 单元、契约、集成、回放、故障和长跑测试入口 |
 | [Trace Log 基建](tracelog/README.md) | JSONL 事件格式、run_id 关联和链路校验 |
+
+## 项目与仓库规范
+
+- [项目章程](PROJECT.md) 说明项目边界、规范来源、工程入口和交付门槛。
+- [贡献指南](CONTRIBUTING.md) 说明分支、提交、校验、证据和 Pull Request 要求。
+- [GitHub 仓库治理](docs/repository-governance.md) 说明 Issue、PR、评审、标签、版本和发布规则。
+- [安全与隐私](SECURITY.md) 说明敏感文件、漏洞报告和受控内网边界。
+- [LICENSE](LICENSE) 说明源码的 MIT 许可证，模型、数据和第三方依赖仍按各自来源记录。

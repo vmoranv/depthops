@@ -1,0 +1,53 @@
+name: 缺陷报告
+description: 报告可复现的代码、接口、容器或控制台问题
+title: "[bug] "
+labels:
+  - "type:bug"
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: 问题概述
+      description: 说明实际结果和期望结果。
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: 提交或版本
+      placeholder: 8f166f9 或 v0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 环境
+      description: 填写 Windows、Docker Desktop、GPU、Python、Node 和 Compose 版本。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      description: 给出最小命令、配置和输入。
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志与证据
+      description: 填写 run_id、测试结果和脱敏日志路径，不要粘贴密钥、个人数据或原始视频。
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 影响范围
+      options:
+        - vision
+        - control
+        - infra
+        - web
+        - benchmark
+    validations:
+      required: true

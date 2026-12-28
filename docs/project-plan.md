@@ -277,3 +277,7 @@ feedback-service 适配器只用于开发联调和真实反馈不可用时的故
 7. 最终 artifacts 目录索引、AC/KPI 签收表、故障时间线、资源记录和已知缺口。
 
 项目结束时回到 [路线图](roadmap.md) 更新阶段状态，回到 [RPD](../spec/rpd.md) 的发布检查更新证据链接，再执行完整校验和一次原子提交或明确的版本提交。
+
+## 项目与仓库规范
+
+项目章程、贡献流程和 GitHub 仓库治理规则统一维护在 [PROJECT.md](../PROJECT.md)、[CONTRIBUTING.md](../CONTRIBUTING.md) 和 [repository-governance.md](repository-governance.md)。这些文件补充分支、提交、PR、Issue、评审、版本、发布、责任人和 CI 规则。
