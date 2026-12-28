@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>智能值守告警系统 · DepthOps</title>
+  <link rel="stylesheet" href="/console.css">
+  <script defer src="/console.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap masthead">
+      <h1><span class="brand" lang="en">DepthOps</span>智能值守</h1>
+      <ul class="channels" aria-label="连接状态" aria-live="polite">
+        <li>控制 API <strong id="api-status">检查中</strong></li>
+        <li>MQTT <strong id="mqtt-status">检查中</strong></li>
+        <li>事件推送 <strong id="ws-status">连接中</strong></li>
+      </ul>
+    </div>
+  </header>
+  <main class="wrap">
+    <noscript>请启用 JavaScript 以查看和处理告警。</noscript>
+    <section class="controls" aria-label="值守设置">
+      <div class="mode">
+        <h2>布防状态</h2>
+        <div class="action">
+          <output id="arming-status">读取中</output>
+          <button type="button" id="arming" disabled>切换布防</button>
+        </div>
+        <p id="conditions"></p>
+      </div>
+      <form id="thresholds">
+        <h2>近距阈值</h2>
+        <fieldset id="fields" disabled>
+          <label>进入<input type="number" id="enter" min="0" max="1" step="any" required inputmode="decimal"></label>
+          <label>退出<input type="number" id="exit" min="0" max="1" step="any" required inputmode="decimal"></label>
+          <button type="submit" id="save" disabled>保存阈值</button>
+        </fieldset>
+        <p id="config-message" role="status">相对逆深度范围 0–1，进入阈值须高于退出阈值。</p>
+      </form>
+    </section>
+    <div id="notice" class="notice" hidden>
+      <p id="latest" role="alert"></p>
+      <button id="dismiss" type="button">关闭提示</button>
+    </div>
+    <p id="recognition" hidden></p>
+    <section aria-labelledby="history-title">
+      <div class="toolbar">
+        <h2 id="history-title">告警记录 <span id="alarm-count"></span></h2>
+        <label>级别
+          <select id="level">
+            <option value="">全部级别</option>
+            <option value="HIGH">高危</option>
+            <option value="WARN">预警</option>
+          </select>
+        </label>
+      </div>
+      <p id="history-message" role="status"></p>
+      <table aria-labelledby="history-title">
+        <thead><tr>
+          <th>时间（本地）</th><th>设备</th><th>级别</th><th>姿态</th><th>相对深度</th><th>处理状态</th>
+        </tr></thead>
+        <tbody id="alarms"></tbody>
+      </table>
+      <p id="empty" role="status">正在读取告警记录…</p>
+      <nav aria-label="告警分页">
+        <button id="prev" type="button" disabled>上一页</button>
+        <span id="page" aria-live="polite">—</span>
+        <button id="next" type="button" disabled>下一页</button>
+      </nav>
+    </section>
+  </main>
+</body>
+</html>

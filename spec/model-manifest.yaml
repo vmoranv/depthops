@@ -1,0 +1,57 @@
+schema_version: "1.0"
+checked_on: "2026-12-28"
+models:
+  pose_landmarker:
+    status: host_cpu_smoke_passed
+    file: models/pose_landmarker_lite.task
+    source: https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+    revision: "float16/1"
+    license: Apache-2.0
+    model_card: https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite/tree/105f65fd3484e46a25fe517a3722932d4392083c
+    size_bytes: 5777746
+    sha256: 59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a
+    runtime_checked: mediapipe==0.10.35
+    mode: VIDEO
+    num_poses: 1
+    landmarks: 33
+    features_per_landmark: [x_centered_scaled, y_centered_scaled, visibility]
+  pose_temporal_head:
+    status: pending_training
+    file: models/pose_temporal_head.onnx
+    source: project_training
+    revision: null
+    license: null
+    dataset_revision: null
+    size_bytes: null
+    sha256: null
+    opset: 17
+    input: {name: features, dtype: float32, shape: [1, 102, 16]}
+    extra_features: [foot_x_normalized, foot_y_normalized, foot_valid]
+    output: {name: logits, dtype: float32, shape: [1, 4]}
+    labels: [normal, bend, fall, intrusion]
+    sample_fps: 5
+    training_stride: 4
+    inference_stride: 1
+  depth_anything_v2_small:
+    status: host_cpu_smoke_passed
+    file: models/depth_anything_v2_vits_dynamic.onnx
+    upstream: https://github.com/DepthAnything/Depth-Anything-V2
+    source: https://github.com/fabio-sim/Depth-Anything-ONNX/releases/download/v2.0.0/depth_anything_v2_vits_dynamic.onnx
+    revision: v2.0.0
+    exporter_commit: 40ed31643bea3f537201aeb7752d8a16b6d6d178
+    license: Apache-2.0
+    size_bytes: 99092268
+    sha256: 46c4e8eeda3a27f34701831b6a2ec7753d7b38779b215acb5633424703deed8f
+    runtime_checked: onnxruntime==1.24.4
+    provider_checked: CPUExecutionProvider
+    opset: 17
+    input: {name: image, dtype: float32, shape: [B, 3, H, W]}
+    output: {name: depth, dtype: float32, shape: [B, H, W]}
+    hw_multiple: 14
+    tested_hw: [[252, 448], [378, 672]]
+    preprocessing:
+      color: RGB
+      scale: 0.00392156862745098
+      mean: [0.485, 0.456, 0.406]
+      std: [0.229, 0.224, 0.225]
+    calibration_version: null

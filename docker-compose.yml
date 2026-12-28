@@ -1,0 +1,146 @@
+name: ${COMPOSE_PROJECT_NAME:-guard-system}
+
+services:
+  media-server:
+    image: bluenviron/mediamtx:1-ffmpeg@sha256:5eaaa67d61e2202458684c8b7da2c4f91f9536970a69db37858b3044a8b016d0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${RTSP_HOST_PORT:-8554}:8554"
+    volumes:
+      - ./configs/mediamtx.yml:/mediamtx.yml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9997/v3/paths/list >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      guard-net:
+        ipv4_address: ${GUARD_PREFIX:-172.20.0}.10
+
+  mqtt-broker:
+    image: eclipse-mosquitto:2.1.4-alpine@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MQTT_HOST_PORT:-1883}:1883"
+    volumes:
+      - ./configs/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mqtt-data:/mosquitto/data
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_pub -h 127.0.0.1 -t _health -m ok -q 0"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      guard-net:
+        ipv4_address: ${GUARD_PREFIX:-172.20.0}.11
+
+  feedback-service:
+    build:
+      context: ./services/feedback-service
+    restart: unless-stopped
+    expose:
+      - "9000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      guard-net:
+        ipv4_address: ${GUARD_PREFIX:-172.20.0}.50
+        aliases: [render-feedback]
+
+  control-api:
+    build:
+      context: ./services/control-api
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${CONTROL_API_HOST_PORT:-8000}:8000"
+    environment:
+      MQTT_HOST: ${MQTT_HOST:-mqtt-broker}
+      MQTT_PORT: ${MQTT_PORT:-1883}
+      MQTT_EVENT_TOPIC_PREFIX: ${MQTT_EVENT_TOPIC_PREFIX:-guard}
+      MQTT_QOS: ${MQTT_QOS:-1}
+      DB_PATH: ${DB_PATH:-/data/db/guard.db}
+      SNAPSHOT_ROOT: ${SNAPSHOT_ROOT:-/data/snapshots}
+      FEEDBACK_URL: ${FEEDBACK_URL:-http://feedback-service:9000}
+      DEPTH_ENTER_THRESHOLD: ${DEPTH_ENTER_THRESHOLD:-0.78}
+      DEPTH_EXIT_THRESHOLD: ${DEPTH_EXIT_THRESHOLD:-0.68}
+      ALARM_CONSECUTIVE_FRAMES: ${ALARM_CONSECUTIVE_FRAMES:-3}
+      ALARM_COOLDOWN_SEC: ${ALARM_COOLDOWN_SEC:-10}
+    volumes:
+      - db-data:/data/db
+      - snapshot-data:/data/snapshots
+    depends_on:
+      mqtt-broker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      guard-net:
+        ipv4_address: ${GUARD_PREFIX:-172.20.0}.30
+
+  vision-service:
+    build:
+      context: ./services/vision-service
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${VISION_HOST_PORT:-8001}:8001"
+    environment:
+      MQTT_HOST: ${MQTT_HOST:-mqtt-broker}
+      MQTT_PORT: ${MQTT_PORT:-1883}
+      MQTT_EVENT_TOPIC_PREFIX: ${MQTT_EVENT_TOPIC_PREFIX:-guard}
+      DEVICE_ID: ${VISION_DEVICE_ID:-cam01}
+      INPUT_MODE: ${VISION_INPUT_MODE:-file}
+      TARGET_FPS: ${VISION_FPS:-5}
+      RTSP_URL: rtsp://media-server:8554/live
+      CONFIG_URL: http://control-api:8000/api/config
+    volumes:
+      - ./models:/models:ro
+      - snapshot-data:/data/snapshots
+    depends_on:
+      media-server:
+        condition: service_healthy
+      mqtt-broker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      guard-net:
+        ipv4_address: ${GUARD_PREFIX:-172.20.0}.20
+
+  web-console:
+    build:
+      context: ./services/web-console
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    depends_on:
+      control-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      guard-net:
+        ipv4_address: ${GUARD_PREFIX:-172.20.0}.40
+
+volumes:
+  db-data:
+  snapshot-data:
+  mqtt-data:
+
+networks:
+  guard-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${GUARD_PREFIX:-172.20.0}.0/24

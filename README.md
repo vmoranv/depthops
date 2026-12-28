@@ -1,0 +1,44 @@
+# 基于单目深度与姿态识别的智能值守告警系统
+
+面向实验室、机房和小型值守间的双人课程设计，目标硬件为单机 RTX 5060 Laptop 8GB。需求、算法、告警规则、12 组验收、人员分工和六章报告安排见 [完整 RPD](spec/rpd.md)。
+
+## 当前可运行范围
+
+- 使用 FFmpeg 将本地循环 MP4 或 Windows 摄像头推送至 MediaMTX，通过 RTSP/TCP 分发。
+- 从 Mosquitto 接收结构化事件，FastAPI 校验布防与配置版本，SQLite 幂等入库，通过 WebSocket 通知页面并调用反馈适配器。
+- 在中文控制台布撤防、修改双阈值、筛选与翻页、确认告警。反馈适配器可查询最近一次指令。
+
+当前处于 M0。视觉容器提供健康、状态和指标接口，`ready=false`。模拟事件用于控制链联调。真实视频识别、自训 ONNX、机位标定、抓拍、统计与虚拟形象语音动画按 M1–M6 实施，其中 M6 负责实验、资源记录和课程交付。
+
+## 首次启动
+
+需要 Docker Desktop Linux 容器与 Compose。检查脚本使用本机 Python 3.12+ 标准库。首次构建需要访问镜像仓库和 Python 包索引。
+
+~~~bash
+docker compose up -d --build --wait
+docker compose port web-console 80
+python scripts/smoke_test.py
+~~~
+
+浏览器打开第二条命令打印的地址。默认 [127.0.0.1:8080](http://127.0.0.1:8080)。本次本机联调因 8080 被占用，使用了 [127.0.0.1:18080](http://127.0.0.1:18080)。端口和子网可按[配置模板](.env.example)调整。直接访问 [API 文档](http://127.0.0.1:8000/docs) 和 [视觉健康状态](http://127.0.0.1:8001/health)。
+
+在测试环境保持布防，执行以下命令可发送两次同一模拟事件，预期新增一条 HIGH 告警并触发反馈。
+
+~~~bash
+python scripts/smoke_test.py --publish
+~~~
+
+如有本地 MP4，安装 FFmpeg 后执行 `python scripts/push_video.py --file data/videos/sample.mp4`，在 VLC 通过 TCP 打开 `rtsp://127.0.0.1:8554/live`。停止服务执行 `docker compose down`，命名卷保留。
+
+## 项目资料
+
+| 文件 | 用途 |
+| --- | --- |
+| [需求与产品设计规格](spec/rpd.md) | 范围、验收口径、状态转移、实验方案、分工和报告映射 |
+| [技术栈调研与选型](spec/tech-stack.md) | 多方案比较、来源、兼容性与本机验证范围 |
+| [模型清单](spec/model-manifest.yaml) · [放置说明](models/README.md) | 上游来源、版本、SHA-256、张量形状与待训练项 |
+| [架构](docs/architecture.md) · [接口契约](docs/api.md) | 容器关系、数据一致性、HTTP、WS 与 MQTT 示例 |
+| [运行手册](docs/runbook.md) | 摄像头、回放、离线复现、GPU 与故障恢复 |
+| [项目路线图](docs/roadmap.md) | M0–M6 阶段目标、证据门槛、依赖和发布节奏 |
+| [项目执行计划](docs/project-plan.md) | 工作分解、20 个工作日安排、风险、变更和发布清单 |
+| [项目变更记录](docs/change-log.md) | 影响契约、模型、标定和部署的变更编号与复测证据 |
