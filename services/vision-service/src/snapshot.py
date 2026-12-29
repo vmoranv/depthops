@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import re
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path, PureWindowsPath
 
 _SAFE_DEVICE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
@@ -18,9 +18,9 @@ def snapshot_key(device_id: str, timestamp: datetime, event_id: str) -> str:
     if not isinstance(timestamp, datetime):
         raise ValueError("timestamp must be a datetime")
     if timestamp.tzinfo is None:
-        utc_stamp = timestamp.replace(tzinfo=timezone.utc)
+        utc_stamp = timestamp.replace(tzinfo=UTC)
     else:
-        utc_stamp = timestamp.astimezone(timezone.utc)
+        utc_stamp = timestamp.astimezone(UTC)
     day = utc_stamp.strftime("%Y%m%d")
     return f"{device_id}/{day}/{event_id}.jpg"
 

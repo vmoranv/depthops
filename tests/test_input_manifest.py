@@ -5,8 +5,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.input_manifest import file_entry, main as manifest_main, validate_manifest
-from scripts.push_video import build_ffmpeg_command, main as push_main
+from scripts.input_manifest import file_entry, validate_manifest
+from scripts.input_manifest import main as manifest_main
+from scripts.push_video import build_ffmpeg_command
+from scripts.push_video import main as push_main
 
 ROOT = Path(__file__).resolve().parents[1]
 

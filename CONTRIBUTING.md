@@ -33,6 +33,14 @@
 
 ## 本地校验
 
+首次克隆后安装 pre-commit 钩子；提交前会自动执行空白、JSON/YAML、大文件、密钥、ruff 与前端 JS 语法检查：
+
+~~~bash
+python -m pip install -r requirements.txt
+pre-commit install
+pre-commit run --all-files
+~~~
+
 提交前至少执行：
 
 ~~~bash

@@ -4,9 +4,10 @@ import math
 import threading
 import time
 from collections import deque
-from datetime import datetime, timezone
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any
 
 import cv2
 import numpy as np
@@ -25,17 +26,15 @@ def _iso_utc(value: Any = None) -> str:
     if isinstance(value, str):
         return value
     if isinstance(value, datetime):
-        stamp = (
-            value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
-        )
-        return stamp.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        stamp = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+        return stamp.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _as_utc_datetime(value: Any) -> datetime:
     if isinstance(value, datetime):
-        return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
-    return datetime.now(timezone.utc)
+        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+    return datetime.now(UTC)
 
 
 def point_in_polygon(x: float, y: float, polygon: Any) -> bool:
@@ -122,7 +121,7 @@ class VisionPipeline:
         self.publisher = publisher
         self._clock = clock
         self._perf_counter = perf_counter
-        self._utcnow = utcnow or (lambda: datetime.now(timezone.utc))
+        self._utcnow = utcnow or (lambda: datetime.now(UTC))
         self._dwell_sec = float(dwell_sec)
         self._heartbeat_interval = float(heartbeat_interval)
         self._window_size = int(window_size)

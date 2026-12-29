@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 
@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "services" / "vision-service"))
 
 from fastapi.testclient import TestClient  # noqa: E402
-
 from src.capture import (  # noqa: E402
     ReconnectBackoff,
     SampleClock,
@@ -30,7 +29,7 @@ from src.pipeline import VisionPipeline, point_in_polygon  # noqa: E402
 from src.publisher import MqttPublisher  # noqa: E402
 from src.state_machine import AlarmStateMachine, VisionConfig  # noqa: E402
 
-FIXED_UTC = datetime(2026, 12, 28, 0, 0, 31, tzinfo=timezone.utc)
+FIXED_UTC = datetime(2026, 12, 28, 0, 0, 31, tzinfo=UTC)
 
 
 class FakeClock:

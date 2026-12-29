@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -64,7 +64,7 @@ class Heartbeat(DeviceMessage):
 
     @model_validator(mode="after")
     def validate_time(self) -> Heartbeat:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if self.timestamp > now + HEARTBEAT_TTL:
             raise ValueError("heartbeat timestamp is in the future")
         if self.timestamp <= now - HEARTBEAT_TTL:

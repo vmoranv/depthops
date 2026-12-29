@@ -200,7 +200,7 @@ def assign_splits(
             class_counts[cls][best] += amount
 
     result: list[dict] = []
-    for position, record in enumerate(records):
+    for record in records:
         item = dict(record)
         item["split"] = SPLITS[assigned[str(record.get("participant_group", ""))]]
         result.append(item)

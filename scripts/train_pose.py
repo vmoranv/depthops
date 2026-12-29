@@ -63,7 +63,7 @@ def compute_metrics(
     if len(labels) != len(preds):
         raise ValueError("labels and preds must have the same length")
     confusion = [[0 for _ in range(num_classes)] for _ in range(num_classes)]
-    for truth, pred in zip(labels, preds):
+    for truth, pred in zip(labels, preds, strict=True):
         if 0 <= truth < num_classes and 0 <= pred < num_classes:
             confusion[truth][pred] += 1
     per_class = []

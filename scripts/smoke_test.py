@@ -4,7 +4,7 @@ import argparse
 import json
 import subprocess
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 from uuid import uuid4
@@ -42,7 +42,7 @@ def check_publish(base: str, config: dict) -> None:
         "schema_version": "1.0",
         "event_id": event_id,
         "device_id": device,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "pose_label": "fall",
         "pose_conf": 0.92,
         "depth_score": None,
