@@ -1,6 +1,4 @@
-'use strict';
-
-const byId = id => document.getElementById(id);
+const byId = (id) => document.getElementById(id);
 const poses = { normal: '正常', bend: '弯腰 / 蹲下', fall: '倒地', intrusion: '闯入', unknown: '未知' };
 const levels = { HIGH: '高危', WARN: '预警' };
 const localTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium', hour12: false });
@@ -92,11 +90,15 @@ async function updateConfig(toggle) {
     is_armed: toggle ? !is_armed : Boolean(is_armed),
     enter_thresh: toggle ? enter_thresh : enter.valueAsNumber,
     exit_thresh: toggle ? exit_thresh : exit.valueAsNumber,
-    consecutive_frames, cooldown_sec, config_version,
+    consecutive_frames,
+    cooldown_sec,
+    config_version,
   };
   try {
     const updated = await request('arming', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes),
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(changes),
     });
     if (!toggle) editing = false;
     displayConfig(updated);
@@ -105,7 +107,9 @@ async function updateConfig(toggle) {
     saving = false;
     await loadConfig();
     const reason = error.status === 409 ? '配置版本冲突' : '提交失败';
-    const current = config ? '当前进入 ' + config.enter_thresh + '，退出 ' + config.exit_thresh + '，请核对后重试。' : '请稍后重试。';
+    const current = config
+      ? '当前进入 ' + config.enter_thresh + '，退出 ' + config.exit_thresh + '，请核对后重试。'
+      : '请稍后重试。';
     show('config-message', reason + '。' + current, 'warn');
     return;
   }
@@ -119,13 +123,13 @@ byId('thresholds').oninput = () => {
   show('config-message', hint);
   enter.setCustomValidity(enter.valueAsNumber <= exit.valueAsNumber ? '进入阈值须高于退出阈值。' : '');
 };
-byId('thresholds').onsubmit = event => {
+byId('thresholds').onsubmit = (event) => {
   event.preventDefault();
   if (editing) updateConfig(false);
 };
 
 const table = byId('alarms');
-const titles = Array.from(document.querySelectorAll('th'), th => th.textContent);
+const titles = Array.from(document.querySelectorAll('th'), (th) => th.textContent);
 const pending = new Set();
 let page = 1;
 let alarmRequest = 0;
@@ -151,8 +155,14 @@ async function acknowledge(id, button) {
 function alarmRow(item) {
   const row = document.createElement('tr');
   const depth = item.depth_score == null ? '—' : item.depth_score.toFixed(2) + (item.is_near ? ' · 近距' : '');
-  const values = [formatTime(item.timestamp), item.device_id, levels[item.alarm_level] ?? item.alarm_level,
-    poses[item.pose_label] ?? item.pose_label, depth, '已确认'];
+  const values = [
+    formatTime(item.timestamp),
+    item.device_id,
+    levels[item.alarm_level] ?? item.alarm_level,
+    poses[item.pose_label] ?? item.pose_label,
+    depth,
+    '已确认',
+  ];
   values.forEach((value, i) => {
     const cell = row.insertCell();
     cell.dataset.title = titles[i];
@@ -180,7 +190,7 @@ async function loadAlarms() {
     const { items, total, page_size } = await request('alarms?' + params);
     if (token !== alarmRequest) return;
     const pages = Math.ceil(total / page_size);
-    const signature = items.map(item => item.id + '/' + item.handled).join(',');
+    const signature = items.map((item) => item.id + '/' + item.handled).join(',');
     if (signature !== displayed) {
       const focused = table.contains(document.activeElement) && document.activeElement.id;
       table.replaceChildren(...items.map(alarmRow));
@@ -215,7 +225,9 @@ function changePage(next) {
 byId('level').onchange = () => changePage(1);
 byId('prev').onclick = () => changePage(page - 1);
 byId('next').onclick = () => changePage(page + 1);
-byId('dismiss').onclick = () => { byId('notice').hidden = true; };
+byId('dismiss').onclick = () => {
+  byId('notice').hidden = true;
+};
 
 function connect(delay = 1000) {
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -229,7 +241,7 @@ function connect(delay = 1000) {
     show('ws-status', '轮询中', 'warn');
     setTimeout(() => connect(Math.min(delay * 2, 15000)), delay);
   };
-  socket.onmessage = event => {
+  socket.onmessage = (event) => {
     let message;
     try {
       message = JSON.parse(event.data);

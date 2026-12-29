@@ -1,0 +1,12 @@
+{
+  "name": "depthops-web-console",
+  "private": true,
+  "scripts": {
+    "lint": "biome lint services/web-console",
+    "format": "biome format --write services/web-console",
+    "check": "biome check services/web-console"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12"
+  }
+}
