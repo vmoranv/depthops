@@ -50,6 +50,23 @@ sequenceDiagram
 
 `NONE` 观测只推状态，心跳按时间更新设备行。控制 API 单进程管理 WebSocket，Paho 线程将已提交的结果交给事件循环。若提交后进程意外终止，重连可重新查询告警，播报缺口需根据 `feedback_logs` 对账。
 
+## 视觉运行时模块
+
+`vision-service/src/` 已按职责拆分视觉运行时模块，当前作为 M3 实现骨架接入容器：
+
+- `features.py`：33 点关键点归一化与 102 维特征、滑窗堆叠。
+- `depth.py`：深度图预处理/还原、ROI 分位数、锚点标定与相对分数映射。
+- `state_machine.py`：双阈值、连续计数、WARN→HIGH 升级、解除、冷却、撤防与配置过期清空。
+- `config_client.py`：2 秒轮询、6 秒过期的配置缓存与版本采用。
+- `snapshot.py`：抓拍路径校验、越界防护与临时文件原子改名。
+- `capture.py`：RTSP/TCP 采样、无效帧检查、时间回退标记和 1/2/4/8 秒重连退避。
+- `inference.py`：MediaPipe 姿态关键点、ONNX 姿态分类头与深度推理会话（优先 CUDA，回退 CPU）。
+- `publisher.py`：MQTT 3.1.1、QoS 1 事件与心跳发布。
+- `pipeline.py`：逐帧编排、目标跳变重置、禁区停留、抓拍失败仍发布、心跳与后台线程。
+- `main.py`：健康、指标和状态接口；缺少模型文件或依赖时保持 `bootstrap-stub`、`ready=false` 并返回 `degraded_reason`。
+
+当前仓库 `models/` 只有说明文件，真实任务文件、姿态头 ONNX、深度 ONNX 和标定 JSON 尚未准备，因此容器默认仍走降级路径；真实模型推理、GPU 后端和 RTSP 长跑证据按 M1–M6 补齐。
+
 ## 卷和设备
 
 - `db-data` 持久化 `/data/db` 及 WAL 相关文件。`mqtt-data` 用于 Broker 数据。不同 Compose 项目名对应不同的命名卷。
