@@ -6,7 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -115,9 +115,7 @@ class ConfigCacheTests(unittest.TestCase):
 class SnapshotTests(unittest.TestCase):
     def test_snapshot_key_utc_date_and_validation(self) -> None:
         event_id = "550e8400-e29b-41d4-a716-446655440000"
-        stamp = datetime(2026, 12, 28, 1, 0, tzinfo=timezone.utc).astimezone(
-            timezone.utc
-        )
+        stamp = datetime(2026, 12, 28, 1, 0, tzinfo=UTC).astimezone(UTC)
         self.assertEqual(
             snapshot_key("cam01", stamp, event_id),
             f"cam01/20261228/{event_id}.jpg",
@@ -136,7 +134,7 @@ class SnapshotTests(unittest.TestCase):
 
     def test_write_and_resolve_snapshot(self) -> None:
         event_id = "550e8400-e29b-41d4-a716-446655440000"
-        stamp = datetime(2026, 12, 28, tzinfo=timezone.utc)
+        stamp = datetime(2026, 12, 28, tzinfo=UTC)
         key = snapshot_key("cam01", stamp, event_id)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "snapshots"

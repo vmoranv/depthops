@@ -16,13 +16,14 @@ for _path in (VISION_SRC, ROOT):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
-from scripts.dataset import sha256_file  # noqa: E402
 from src.features import (  # noqa: E402
     FEATURE_DIM,
     WINDOW_SIZE,
     frame_features,
     stack_windows,
 )
+
+from scripts.dataset import sha256_file  # noqa: E402
 
 
 def extract_windows(

@@ -4,7 +4,7 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -146,7 +146,7 @@ class AnchorTests(unittest.TestCase):
         calibration = make_calibration(
             anchors,
             version="cam01-20261228",
-            created_at=datetime(2026, 12, 28, tzinfo=timezone.utc),
+            created_at=datetime(2026, 12, 28, tzinfo=UTC),
         )
         self.assertEqual(calibration["schema_version"], "1.0")
         self.assertEqual(calibration["created_at"], "2026-12-28T00:00:00Z")

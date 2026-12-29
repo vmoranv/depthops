@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -202,11 +202,11 @@ def make_calibration(
     created_at: datetime | str | None = None,
 ) -> dict[str, Any]:
     if created_at is None:
-        stamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        stamp = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     elif isinstance(created_at, datetime):
         if created_at.tzinfo is None:
-            created_at = created_at.replace(tzinfo=timezone.utc)
-        stamp = created_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+            created_at = created_at.replace(tzinfo=UTC)
+        stamp = created_at.astimezone(UTC).isoformat().replace("+00:00", "Z")
     else:
         stamp = str(created_at)
 

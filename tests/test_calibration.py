@@ -6,7 +6,7 @@ import json
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import cv2
@@ -76,7 +76,7 @@ class DepthCalibrationTests(unittest.TestCase):
             anchors_result,
             version="cam01-20261229",
             device_id="cam01",
-            created_at=datetime(2026, 12, 29, tzinfo=timezone.utc),
+            created_at=datetime(2026, 12, 29, tzinfo=UTC),
         )
         self.assertEqual(depth.validate_calibration(calibration), calibration)
         with tempfile.TemporaryDirectory() as directory:

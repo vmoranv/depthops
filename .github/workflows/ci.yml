@@ -62,6 +62,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Pre-commit hooks
+        run: pre-commit run --all-files --show-diff-on-failure
+
       - name: Check web console JavaScript
         run: node --check services/web-console/console.js
 
