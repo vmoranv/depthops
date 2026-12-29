@@ -91,7 +91,7 @@ flowchart LR
 | `mqtt-broker` | .11 | MQTT 1883，分别承载观测、告警、心跳 |
 | `vision-service` | .20 | HTTP 8001，采样、关键点、分类头、独立深度推理会话、时序规则、抓拍和发布 |
 | `control-api` | .30 | HTTP/WS 8000，唯一数据库写入服务，负责校验、配置、查询和播报转发 |
-| `web-console` | .40 | Nginx 80 映射宿主默认 8080，同源代理 `/api/` 和 `/ws/events` |
+| `web-console` | .40 | Nginx 80 映射宿主默认 8080，托管 React + TypeScript + Vite + Tailwind CSS + shadcn/ui 构建产物，同源代理 `/api/` 和 `/ws/events` |
 | `feedback-service` | .50 | 内网 HTTP 9000，别名 `render-feedback`。可由宿主虚拟形象播报组件接替 |
 
 默认启动五个核心容器和一个用于联调的反馈适配器。宿主推流与 VLC 使用 `rtsp://127.0.0.1:8554/live`，容器使用 `rtsp://media-server:8554/live`。接入宿主播报时令 `FEEDBACK_URL=http://host.docker.internal:9000`。训练在独立环境离线完成，在线仅视觉容器按需申请 GPU。

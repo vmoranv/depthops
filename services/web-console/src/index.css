@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: #f6f8f7;
+  --color-foreground: #13201d;
+  --color-card: #ffffff;
+  --color-card-foreground: #13201d;
+  --color-muted: #eef3f1;
+  --color-muted-foreground: #5d6f6a;
+  --color-border: #d5e0dc;
+  --color-primary: #097660;
+  --color-primary-foreground: #ffffff;
+  --color-destructive: #b3292b;
+  --color-warning: #98500a;
+  --radius: 0.75rem;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: "IBM Plex Sans", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

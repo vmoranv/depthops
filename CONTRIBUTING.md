@@ -44,8 +44,9 @@ pre-commit run --all-files
 提交前至少执行：
 
 ~~~bash
-npm ci
-npm run check
+npm ci --prefix services/web-console
+npm run check --prefix services/web-console
+npm run build --prefix services/web-console
 python -m compileall -q services scripts tests tracelog
 python -m unittest discover -s tests -p "test_*.py"
 ruff check .
