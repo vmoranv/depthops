@@ -12,7 +12,7 @@
 
 M0 已形成可启动的六容器工程骨架。默认 Compose 与 GPU 覆盖文件可以解析，MediaMTX、Mosquitto、视觉服务、控制 API、Web 控制台和反馈适配器可以在固定网络中启动。模拟 MQTT 事件可以完成校验、幂等入库、WebSocket 通知、反馈受理、人工确认和重启后查询。RTSP 媒体传输的双读 smoke 已验证，但视觉服务仍是 bootstrap stub，尚未完成 M1 所要求的视觉节点持续消费。本次初始化尚未把这些运行结果持久化到具体的 artifacts/<run_id>/ 目录，因此 M0 仍处于证据待归档状态。
 
-视觉服务目前仍返回 ready=false。真实 RTSP 抽帧、MediaPipe 在线关键点、四类自训时序分类头、Depth Anything V2 Small 在线推理、机位标定、触发帧 JPEG、真实中文语音和虚拟形象动作尚未交付。下表中的指标是阶段门槛或实验目标，不能当作已经取得的结果。
+成员 A 的数据索引、输入清单、特征提取、训练/导出、深度标定、模型基准和视觉运行时模块代码已完成，`benchmarks/frozen_matrix.json` 已冻结 6 条 A 主责用例（全部 pending/measured null），单元测试与合成数据训练/导出/基准 smoke 已跑通。但真实授权视频与数据集、真实 MediaPipe 任务文件/姿态头 ONNX/深度 ONNX/现场标定 JSON 仍缺，本机 Docker daemon 未运行、VLC 与 paho-mqtt 未安装，真实模型推理、GPU、10 分钟 RTSP 双读、MQTT 联调和 30 分钟资源证据尚未执行。视觉服务在无模型时仍返回 `bootstrap-stub`/`ready=false` 并给出 `degraded_reason`；`spec/model-manifest.yaml` 的 `pose_temporal_head` 仍为 `pending_training`、`calibration_version` 仍为 `null`。因此 M1–M6 阶段门均不得标为完成，下表中的指标是阶段门槛或实验目标，不能当作已经取得的结果。
 benchmark、test、tracelog 的脚本和目录可以先以骨架形式存在，但三类工作包尚未完成验收，运行证据仍未执行或归档。路线图只规定其格式、依赖、门槛和证据路径，工作区骨架不等同于阶段完成。
 
 ## 阶段总览
