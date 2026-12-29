@@ -1,0 +1,185 @@
+{
+  "schema_version": "1.0",
+  "frozen_on": "2026-12-29",
+  "owner": "A",
+  "cases": [
+    {
+      "case_id": "M1-RTSP-DUAL-READ",
+      "stage": "M1",
+      "owner": "A",
+      "requirement": "AC-002",
+      "description": "VLC 与视觉节点同路 TCP 双读 10 分钟，覆盖摄像头与四类 MP4 切换及断流重连，检查无异常中断或跨段误报。",
+      "input_hash": null,
+      "config_version": null,
+      "model_version": null,
+      "target": {
+        "continuous_minutes": 10,
+        "readers": ["vlc", "vision"],
+        "transport": "tcp",
+        "cross_segment_false_alarms": 0,
+        "abnormal_interruptions": 0
+      },
+      "measured": null,
+      "denominator": null,
+      "provider": null,
+      "status": "pending",
+      "exception": null,
+      "retest": {
+        "required": false,
+        "note": "未执行，不能当已通过"
+      },
+      "evidence_note": "未执行，不能当已通过"
+    },
+    {
+      "case_id": "M2-POSE-EXPORT",
+      "stage": "M2",
+      "owner": "A",
+      "requirement": "AC-003",
+      "description": "固定种子训练并导出 ONNX，对比 PyTorch 与 ORT 最大绝对误差与标签一致率，输出四类 precision/recall/F1、宏平均、混淆矩阵和耗时。",
+      "input_hash": null,
+      "config_version": null,
+      "model_version": null,
+      "target": {
+        "max_abs_error": 0.0001,
+        "label_agreement": 1.0,
+        "class_count": 4,
+        "opset": 17,
+        "metrics": ["precision", "recall", "f1", "macro_f1", "confusion_matrix"]
+      },
+      "measured": null,
+      "denominator": null,
+      "provider": null,
+      "status": "pending",
+      "exception": null,
+      "retest": {
+        "required": false,
+        "note": "未执行，不能当已通过"
+      },
+      "evidence_note": "未执行，不能当已通过"
+    },
+    {
+      "case_id": "M2-DEPTH-CALIB",
+      "stage": "M2",
+      "owner": "A",
+      "requirement": "AC-004",
+      "description": "远中近锚点各至少 30 个有效样本，映射 0/0.5/1，核对 f<m<n 单调性、IQR 不重叠、退化标定输出 null，并给出基线与融合 FPR、召回、样本数和差值。",
+      "input_hash": null,
+      "config_version": null,
+      "model_version": null,
+      "target": {
+        "samples_per_anchor_min": 30,
+        "anchors": {
+          "far": 0.0,
+          "mid": 0.5,
+          "near": 1.0
+        },
+        "monotonic": "f < m < n",
+        "iqr_overlap_allowed": false,
+        "degenerate_calibration_output": null
+      },
+      "measured": null,
+      "denominator": null,
+      "provider": null,
+      "status": "pending",
+      "exception": null,
+      "retest": {
+        "required": false,
+        "note": "未执行，不能当已通过"
+      },
+      "evidence_note": "未执行，不能当已通过"
+    },
+    {
+      "case_id": "M3-STATE-MACHINE",
+      "stage": "M3",
+      "owner": "A",
+      "requirement": "AC-005",
+      "description": "逐帧回放第 8.4 节样例、等于阈值、信号交替、持续、解除后冷却、弯腰远距与跨区不足 2 秒，核对状态转换顺序并量化消融差异。",
+      "input_hash": null,
+      "config_version": null,
+      "model_version": null,
+      "target": {
+        "N": 3,
+        "enter": 0.78,
+        "exit": 0.68,
+        "cooldown_sec": 15,
+        "sample_sequence_match": true,
+        "ablation_delta_reported": true
+      },
+      "measured": null,
+      "denominator": null,
+      "provider": null,
+      "status": "pending",
+      "exception": null,
+      "retest": {
+        "required": false,
+        "note": "未执行，不能当已通过"
+      },
+      "evidence_note": "未执行，不能当已通过"
+    },
+    {
+      "case_id": "M6-RESOURCE-30MIN",
+      "stage": "M6",
+      "owner": "A",
+      "requirement": "KPI-004/KPI-005/KPI-006/AC-010",
+      "description": "目标机连续运行 30 分钟，每 5 秒采集容器状态、重启次数、处理帧数、心跳与整卡显存，统计有效处理 FPS 及 P50/P95 耗时。",
+      "input_hash": null,
+      "config_version": null,
+      "model_version": null,
+      "target": {
+        "duration_minutes": 30,
+        "unhandled_crashes": 0,
+        "effective_fps_min": 5,
+        "effective_fps_max": 10,
+        "p95_reported": true,
+        "gpu_peak_mib_max": 7168,
+        "sample_interval_sec": 5
+      },
+      "measured": null,
+      "denominator": null,
+      "provider": null,
+      "status": "pending",
+      "exception": null,
+      "retest": {
+        "required": false,
+        "note": "未执行，不能当已通过"
+      },
+      "evidence_note": "未执行，不能当已通过"
+    },
+    {
+      "case_id": "M6-ABLATION",
+      "stage": "M6",
+      "owner": "A",
+      "requirement": "KPI-007",
+      "description": "同一测试清单执行 E1–E5 消融，每轮只改变一个因素，交付四类分类指标与业务 FPR、召回、抖动、漏报清单和差值。",
+      "input_hash": null,
+      "config_version": null,
+      "model_version": null,
+      "target": {
+        "experiments": ["E1", "E2", "E3", "E4", "E5"],
+        "single_factor_change": true,
+        "metrics": [
+          "precision",
+          "recall",
+          "f1",
+          "macro_f1",
+          "confusion_matrix",
+          "fpr",
+          "recall",
+          "jitter",
+          "missed_list",
+          "delta"
+        ]
+      },
+      "measured": null,
+      "denominator": null,
+      "provider": null,
+      "status": "pending",
+      "exception": null,
+      "retest": {
+        "required": false,
+        "note": "未执行，不能当已通过"
+      },
+      "evidence_note": "未执行，不能当已通过"
+    }
+  ]
+}
