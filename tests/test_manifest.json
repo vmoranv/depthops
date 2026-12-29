@@ -29,6 +29,245 @@
             "cwd": ".",
             "timeout_sec": 120,
             "expected_returncode": 0
+        },
+        {
+            "test_id": "unit-vision-features",
+            "name": "pose 102-d feature normalization and window stacking tests",
+            "category": "unit_algorithm",
+            "preconditions": [
+                "Python interpreter is available",
+                "numpy is installed"
+            ],
+            "owner": "A",
+            "reviewer": "B",
+            "evidence_path": "artifacts/<run_id>/tests/",
+            "next_step": null,
+            "command": [
+                "{python}",
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                "tests",
+                "-p",
+                "test_features.py",
+                "-v"
+            ],
+            "cwd": ".",
+            "timeout_sec": 180,
+            "expected_returncode": 0
+        },
+        {
+            "test_id": "unit-vision-depth",
+            "name": "depth preprocessing, ROI score, anchors and score mapping tests",
+            "category": "unit_algorithm",
+            "preconditions": [
+                "Python interpreter is available",
+                "numpy and OpenCV are installed"
+            ],
+            "owner": "A",
+            "reviewer": "B",
+            "evidence_path": "artifacts/<run_id>/tests/",
+            "next_step": null,
+            "command": [
+                "{python}",
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                "tests",
+                "-p",
+                "test_depth.py",
+                "-v"
+            ],
+            "cwd": ".",
+            "timeout_sec": 180,
+            "expected_returncode": 0
+        },
+        {
+            "test_id": "unit-vision-state-machine",
+            "name": "alarm state machine transition, hysteresis and cooldown tests",
+            "category": "unit_algorithm",
+            "preconditions": [
+                "Python interpreter is available"
+            ],
+            "owner": "A",
+            "reviewer": "B",
+            "evidence_path": "artifacts/<run_id>/tests/",
+            "next_step": null,
+            "command": [
+                "{python}",
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                "tests",
+                "-p",
+                "test_state_machine.py",
+                "-v"
+            ],
+            "cwd": ".",
+            "timeout_sec": 180,
+            "expected_returncode": 0
+        },
+        {
+            "test_id": "unit-vision-io",
+            "name": "snapshot path safety and config cache freshness tests",
+            "category": "unit_contract",
+            "preconditions": [
+                "Python interpreter is available"
+            ],
+            "owner": "A",
+            "reviewer": "B",
+            "evidence_path": "artifacts/<run_id>/tests/",
+            "next_step": null,
+            "command": [
+                "{python}",
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                "tests",
+                "-p",
+                "test_vision_io.py",
+                "-v"
+            ],
+            "cwd": ".",
+            "timeout_sec": 180,
+            "expected_returncode": 0
+        },
+        {
+            "test_id": "unit-dataset",
+            "name": "dataset index validation, label priority and grouped split tests",
+            "category": "unit_contract",
+            "preconditions": [
+                "Python interpreter is available"
+            ],
+            "owner": "A",
+            "reviewer": "B",
+            "evidence_path": "artifacts/<run_id>/tests/",
+            "next_step": null,
+            "command": [
+                "{python}",
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                "tests",
+                "-p",
+                "test_dataset.py",
+                "-v"
+            ],
+            "cwd": ".",
+            "timeout_sec": 180,
+            "expected_returncode": 0
+        },
+        {
+            "test_id": "unit-training-pipeline",
+            "name": "pose feature extraction, training, ONNX export and benchmark tests",
+            "category": "unit_algorithm",
+            "preconditions": [
+                "Python interpreter is available",
+                "torch, onnx, onnxruntime and numpy are installed"
+            ],
+            "owner": "A",
+            "reviewer": "B",
+            "evidence_path": "artifacts/<run_id>/tests/",
+            "next_step": null,
+            "command": [
+                "{python}",
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                "tests",
+                "-p",
+                "test_training_pipeline.py",
+                "-v"
+            ],
+            "cwd": ".",
+            "timeout_sec": 300,
+            "expected_returncode": 0
+        },
+        {
+            "test_id": "unit-depth-calibration",
+            "name": "depth anchor calibration, scoring and CLI tests",
+            "category": "unit_algorithm",
+            "preconditions": [
+                "Python interpreter is available",
+                "torch, onnx, onnxruntime, OpenCV and numpy are installed"
+            ],
+            "owner": "A",
+            "reviewer": "B",
+            "evidence_path": "artifacts/<run_id>/tests/",
+            "next_step": null,
+            "command": [
+                "{python}",
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                "tests",
+                "-p",
+                "test_calibration.py",
+                "-v"
+            ],
+            "cwd": ".",
+            "timeout_sec": 300,
+            "expected_returncode": 0
+        },
+        {
+            "test_id": "unit-input-manifest",
+            "name": "authorized input manifest, push_video segments and frozen matrix tests",
+            "category": "unit_contract",
+            "preconditions": [
+                "Python interpreter is available"
+            ],
+            "owner": "A",
+            "reviewer": "B",
+            "evidence_path": "artifacts/<run_id>/tests/",
+            "next_step": null,
+            "command": [
+                "{python}",
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                "tests",
+                "-p",
+                "test_input_manifest.py",
+                "-v"
+            ],
+            "cwd": ".",
+            "timeout_sec": 180,
+            "expected_returncode": 0
+        },
+        {
+            "test_id": "unit-vision-runtime",
+            "name": "vision capture, inference pipeline, runtime, heartbeat and publisher tests",
+            "category": "unit_contract",
+            "preconditions": [
+                "Python interpreter is available",
+                "FastAPI, numpy and OpenCV are installed"
+            ],
+            "owner": "A",
+            "reviewer": "B",
+            "evidence_path": "artifacts/<run_id>/tests/",
+            "next_step": null,
+            "command": [
+                "{python}",
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                "tests",
+                "-p",
+                "test_vision_runtime.py",
+                "-v"
+            ],
+            "cwd": ".",
+            "timeout_sec": 300,
+            "expected_returncode": 0
         }
     ]
 }

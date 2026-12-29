@@ -105,3 +105,102 @@ docker compose down
 ~~~
 
 常规停止保留数据库、抓拍和 Broker 命名卷。重启时使用原项目名和相同卷配置。
+
+## 6. 成员 A 数据、训练、标定与视觉运行时流水线
+
+以下命令均在仓库根目录执行。当前 `models/` 仅保留说明文件，没有真实姿态头 ONNX、深度 ONNX 和现场标定 JSON；没有真实素材时只能运行单元测试、合成数据 smoke 和输入清单校验，不得把合成结果当作正式模型指标。
+
+### 6.1 数据索引与输入清单
+
+数据索引支持校验、按人员或录制分组切分和文件哈希。`split` 会重新校验索引，分组跨越集合时返回非零。
+
+~~~bash
+python scripts/dataset.py validate --index data/index.json
+python scripts/dataset.py split --index data/index.json --output data/index.split.json --seed 42
+python scripts/dataset.py hash data/videos/sample.mp4
+~~~
+
+输入清单记录授权、来源、日期、时间段和标签，构建时计算文件大小与 SHA-256，校验时检查字段、日期顺序、重复路径和枚举值。
+
+~~~bash
+python scripts/input_manifest.py build --video data/videos/sample.mp4 --output artifacts/<run_id>/inputs/manifest.json --source self_recorded --license CC-BY-NC-SA-4.0 --consent-ref CONSENT-001 --recorded-on 2026-12-29 --delete-by 2027-06-30 --participant-group P01 --recording-id R01 --scene lab --camera cam01 --action normal --expected-alarm-level NONE --start-sec 0 --end-sec 10 --near false
+python scripts/input_manifest.py validate --manifest artifacts/<run_id>/inputs/manifest.json
+~~~
+
+`push_video.py` 新增 `--once` 只推一次，`--segments` 按 JSON 数组或 `{"segments":[...]}` 顺序逐段推送并在标准输出记录 `segment_start`/`segment_end`。
+
+~~~bash
+python scripts/push_video.py --file data/videos/sample.mp4 --once
+python scripts/push_video.py --segments artifacts/<run_id>/inputs/segments.json
+~~~
+
+### 6.2 特征提取、训练与导出
+
+~~~bash
+python scripts/extract_features.py --video data/videos/sample.mp4 --model models/pose_landmarker_lite.task --output artifacts/<run_id>/features/sample.npz --fps 5 --stride 4 --window 16
+python scripts/train_pose.py --dataset artifacts/<run_id>/features/dataset.npz --output-dir artifacts/<run_id>/models/pose --model cnn --epochs 50 --seed 42 --export-onnx
+~~~
+
+没有真实数据时可运行合成数据 smoke，仅验证训练、早停、指标输出和 ONNX 导出的代码路径，输出目录会写入 `synthetic: true`：
+
+~~~bash
+python scripts/train_pose.py --synthetic-smoke --epochs 2 --export-onnx --output-dir artifacts/<run_id>/models/pose
+~~~
+
+训练输出 `best.pt`、`history.json`、`metrics.json` 和可选的 `pose.onnx`。导出后脚本在同一批验证窗口比较 PyTorch 与 ORT，要求最大绝对误差 ≤1e-4 且标签一致率 1.0。
+
+### 6.3 深度标定
+
+标定脚本接受已测量的锚点样本 JSON，或直接用深度 ONNX 与图片/框清单测量。远、中、近各至少 30 个有效样本，要求 `far < mid < near` 且相邻 IQR 不重叠，否则返回非零。
+
+~~~bash
+python scripts/calibrate_depth.py --samples-json artifacts/<run_id>/depth/samples.json --version cam01-20261229 --device-id cam01 --output models/calibration.json
+python scripts/calibrate_depth.py --model models/depth_anything_v2_vits_dynamic.onnx --items-json artifacts/<run_id>/depth/items.json --version cam01-20261229 --output models/calibration.json --target-h 252 --target-w 448
+~~~
+
+### 6.4 视觉服务启动与环境变量
+
+`vision-service` 启动时检查 `POSE_LANDMARKER_MODEL`、`POSE_HEAD_MODEL`、`DEPTH_MODEL`、`CALIBRATION_PATH` 四个文件及 `cv2`、`numpy`、`onnxruntime`、`mediapipe` 依赖。任一缺失时服务保持 `bootstrap-stub`，`/health` 返回 `ready=false` 和 `degraded_reason`（如 `models_missing: ...`），这是当前无真实模型时的预期行为。四个文件齐全且依赖可导入时，服务启动 RTSP 采集、配置轮询、状态机、抓拍、MQTT 发布和后台线程。
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `DEVICE_ID` | `cam01` | 设备标识，用于 topic 和抓拍路径 |
+| `INPUT_MODE` | `file` | 输入来源标识 |
+| `TARGET_FPS` | `5` | 采样目标帧率 |
+| `RTSP_URL` | `rtsp://media-server:8554/live` | TCP 拉流地址 |
+| `CONFIG_URL` | `http://control-api:8000/api/config` | 配置轮询地址，2 秒周期、6 秒过期 |
+| `SNAPSHOT_ROOT` | `/data/snapshots` | 抓拍根目录 |
+| `MQTT_HOST` / `MQTT_PORT` / `MQTT_EVENT_TOPIC_PREFIX` | `mqtt-broker` / `1883` / `guard` | MQTT 3.1.1、QoS 1 发布 |
+| `POSE_LANDMARKER_MODEL` | `/models/pose_landmarker_lite.task` | MediaPipe 姿态任务文件 |
+| `POSE_HEAD_MODEL` | `/models/pose_temporal_head.onnx` | 四类时序分类头 |
+| `DEPTH_MODEL` | `/models/depth_anything_v2_vits_dynamic.onnx` | 相对深度 ONNX |
+| `CALIBRATION_PATH` | `/models/calibration.json` | 标定文件 |
+| `POSE_THRESHOLD` | `0.70` | 姿态分类置信门限 |
+| `REGION_POLYGON` | 空 | 归一化多边形 JSON，至少 3 个顶点 |
+| `MODEL_VERSION` | `pose-head-0.1.0` | 写入事件与心跳的模型版本 |
+
+~~~bash
+python -m unittest discover -s tests -p "test_vision_runtime.py" -v
+docker compose up -d --build --wait vision-service
+curl http://127.0.0.1:8001/health
+~~~
+
+### 6.5 模型推理基准
+
+`model_benchmark.py` 使用 ONNX Runtime 预热 2 次后重复计时，默认目标 P95 为姿态 50 ms、深度 500 ms，输出 JSON 含 target、measured、denominator、provider 和状态。
+
+~~~bash
+python scripts/model_benchmark.py --model models/pose_temporal_head.onnx --kind pose --runs 20 --output artifacts/<run_id>/benchmarks/pose.json
+python scripts/model_benchmark.py --model models/depth_anything_v2_vits_dynamic.onnx --kind depth --runs 20 --output artifacts/<run_id>/benchmarks/depth.json
+python scripts/model_benchmark.py --model artifacts/<run_id>/models/pose/pose.onnx --kind pose --runs 10 --output artifacts/<run_id>/benchmarks/pose-synthetic.json
+~~~
+
+### 6.6 测试入口
+
+~~~bash
+python -m unittest discover -s tests -p "test_*.py" -v
+python scripts/run_tests.py --manifest tests/test_manifest.json --run-id role-a-unit-20261229
+ruff check .
+~~~
+
+测试清单包含既有 `unit-tracelog` 和 A 主责的 9 条单元测试，覆盖特征、深度、状态机、抓拍与配置缓存、数据集、训练导出、标定、输入清单和视觉运行时。`ruff check .` 与 `ruff format --check .` 均已通过。

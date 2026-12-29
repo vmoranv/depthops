@@ -28,6 +28,20 @@ python scripts/run_benchmark.py --name pose-m2 --stage M2 --repeat 3 `
 - `mean_duration_ms`、`p50_duration_ms`、`p95_duration_ms`、成功数和失败数
 - `trace_log`，用于关联命令开始、结束和异常事件
 
+## 冻结矩阵与模型基准
+
+`benchmarks/frozen_matrix.json` 由成员 A 冻结，包含 6 条 A 主责用例（`M1-RTSP-DUAL-READ`、`M2-POSE-EXPORT`、`M2-DEPTH-CALIB`、`M3-STATE-MACHINE`、`M6-RESOURCE-30MIN`、`M6-ABLATION`）。每条记录 `stage`、`owner`、`requirement`、`input_hash`、`config_version`、`model_version`、`target`、`measured`、`denominator`、`provider`、`status`、`exception` 和 `retest`；当前全部为 `pending` 且 `measured=null`，没有实测结果。
+
+`python scripts/model_benchmark.py` 用 ONNX Runtime 预热 2 次后重复运行并输出 JSON，默认目标 P95 为姿态 50 ms、深度 500 ms，当前固定使用 `CPUExecutionProvider`。
+
+```powershell
+python scripts/model_benchmark.py --model models/pose_temporal_head.onnx --kind pose --runs 20 --output artifacts/<run_id>/benchmarks/pose.json
+python scripts/model_benchmark.py --model models/depth_anything_v2_vits_dynamic.onnx --kind depth --runs 20 --output artifacts/<run_id>/benchmarks/depth.json
+python scripts/model_benchmark.py --model artifacts/<run_id>/models/pose/pose.onnx --kind pose --runs 10 --output artifacts/<run_id>/benchmarks/pose-synthetic.json
+```
+
+输出包含 `target.p95_ms`、`measured`（p50/p95/min/max）、`denominator`、`provider`、输入输出形状和 `status`。`--input` 可传入 `.npy` 固定输入，`--target-p95-ms` 可覆盖目标值。合成数据训练出的 `pose.onnx` 只用于验证训练、导出和基准代码路径，结果不得写入正式模型清单或当作真实模型指标。
+
 ## 阶段矩阵
 
 | 阶段 | benchmark | 主要指标 | 输入冻结条件 |
