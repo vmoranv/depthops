@@ -25,6 +25,12 @@ repos:
 
   - repo: local
     hooks:
+      - id: web-console-biome
+        name: web console biome check
+        entry: npm run check
+        language: system
+        files: ^(services/web-console/|biome\.json$|package\.json$|package-lock\.json$)
+        pass_filenames: false
       - id: web-console-syntax
         name: web console JS syntax
         entry: node --check services/web-console/console.js
