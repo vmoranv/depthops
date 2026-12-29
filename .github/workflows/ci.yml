@@ -35,7 +35,7 @@ jobs:
 
       - name: Install test dependencies
         run: |
-          python -m pip install numpy opencv-python-headless fastapi httpx onnx onnxruntime paho-mqtt
+          python -m pip install numpy opencv-python-headless fastapi httpx onnx onnxruntime paho-mqtt "mediapipe==0.10.35"
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 
       - name: Ruff check
