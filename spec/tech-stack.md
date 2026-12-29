@@ -20,7 +20,7 @@
 | 事件 | Eclipse Mosquitto 2.1.4，Paho MQTT 2.2.0，3.1.1/QoS 1 | 单机只需按设备发布订阅。对比 HTTP 直发，可独立观察及重连。EMQX 的额外管理组件对单机实验贡献有限 |
 | 控制 | Python 3.12.16，FastAPI 0.125.0、Pydantic 2.14.4、Uvicorn 0.36.1、HTTPX 0.28.1 | 数据校验、OpenAPI、WS 与异步反馈共用进程。相较拆分 Flask 与独立推送进程，省去进程间状态同步 |
 | 存储 | Python 内置 SQLite 3.46.1，WAL + 命名卷 | 低频事件、单写服务，备份成本低。PostgreSQL 在多写者和远程访问场景再评估 |
-| Web | Nginx 1.30.9，原生 HTML、CSS、JavaScript、WebSocket | 单页面已有配置、列表和提醒，同源代理可离线演示。对比 React + TypeScript + Vite，当前无需 Node 构建和额外包管理 |
+| Web | Nginx 1.30.9，React 19 + TypeScript + Vite 8 + Tailwind CSS 4 + shadcn/ui，Biome lint/format | 组件化实现配置、列表、提醒和响应式布局，同源代理可离线演示；构建产物由 Nginx 托管。Biome 与 CI/pre-commit 统一前端规范 |
 | 反馈 | HTTP 状态适配器，目标为宿主机本地中文 TTS + 二维虚拟形象 | 与控制进程隔离，受理结果可测。对比云 TTS，省去网络依赖和发送敏感文本。对比实时三维渲染，有利于控制显存竞争 |
 
 镜像及基础镜像以 digest 固定，Python 直接依赖在各服务 `requirements.txt` 固定。表中组件为本次构建读取的版本，发布时还需导出全部传递依赖和镜像归档清单。文件推流实测环境为 Windows FFmpeg 9.0。[Compose 网络](https://docs.docker.com/compose/how-tos/networking/) · [FFmpeg](https://ffmpeg.org/ffmpeg-all.html) · [MediaMTX 安装](https://mediamtx.org/docs/kickoff/install) · [Mosquitto 镜像](https://hub.docker.com/_/eclipse-mosquitto)
