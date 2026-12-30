@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import random
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -20,8 +22,17 @@ if str(ROOT) not in sys.path:
 
 NUM_CLASSES = 4
 CLASS_NAMES = ("normal", "bend", "fall", "intrusion")
+FALL_CLASSES = ("non_fall", "fall")
 INPUT_DIM = 102
 WINDOW = 16
+
+
+def _sha256_file(path: str | Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 class PoseCNN(nn.Module):
@@ -36,6 +47,27 @@ class PoseCNN(nn.Module):
         x = self.relu(self.conv1(x))
         x = self.relu(self.conv2(x))
         x = x.mean(dim=-1)
+        return self.head(x)
+
+
+class PoseTCN(nn.Module):
+    """Lightweight dilated temporal convolution classifier."""
+
+    def __init__(self, num_classes: int = NUM_CLASSES) -> None:
+        super().__init__()
+        self.conv1 = nn.Conv1d(INPUT_DIM, 64, kernel_size=3, padding=1, dilation=1)
+        self.conv2 = nn.Conv1d(64, 64, kernel_size=3, padding=2, dilation=2)
+        self.conv3 = nn.Conv1d(64, 32, kernel_size=3, padding=4, dilation=4)
+        self.relu = nn.ReLU()
+        self.dropout = nn.Dropout(p=0.1)
+        self.pool = nn.AdaptiveAvgPool1d(1)
+        self.head = nn.Linear(32, num_classes)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = self.relu(self.conv1(x))
+        x = self.relu(self.conv2(x))
+        x = self.dropout(self.relu(self.conv3(x)))
+        x = self.pool(x).squeeze(-1)
         return self.head(x)
 
 
@@ -57,22 +89,27 @@ def compute_metrics(
     labels: list[int] | np.ndarray,
     preds: list[int] | np.ndarray,
     num_classes: int = NUM_CLASSES,
+    class_names: tuple[str, ...] = CLASS_NAMES,
+    *,
+    include_unknown: bool = False,
 ) -> dict:
     labels = [int(value) for value in labels]
     preds = [int(value) for value in preds]
     if len(labels) != len(preds):
         raise ValueError("labels and preds must have the same length")
-    confusion = [[0 for _ in range(num_classes)] for _ in range(num_classes)]
+    columns = num_classes + int(include_unknown)
+    confusion = [[0] * columns for _ in range(num_classes)]
     for truth, pred in zip(labels, preds, strict=True):
-        if 0 <= truth < num_classes and 0 <= pred < num_classes:
-            confusion[truth][pred] += 1
+        if not (0 <= truth < num_classes and 0 <= pred < columns):
+            raise ValueError("label or prediction outside class range")
+        confusion[truth][pred] += 1
     per_class = []
     f1_values = []
     for cls in range(num_classes):
         tp = confusion[cls][cls]
         fp = sum(confusion[other][cls] for other in range(num_classes) if other != cls)
-        fn = sum(confusion[cls][other] for other in range(num_classes) if other != cls)
         support = sum(confusion[cls])
+        fn = support - tp
         precision = tp / (tp + fp) if tp + fp > 0 else None
         recall = tp / (tp + fn) if tp + fn > 0 else None
         f1 = 2 * tp / (2 * tp + fp + fn) if 2 * tp + fp + fn > 0 else None
@@ -81,7 +118,7 @@ def compute_metrics(
         per_class.append(
             {
                 "class": cls,
-                "name": CLASS_NAMES[cls] if cls < len(CLASS_NAMES) else str(cls),
+                "name": class_names[cls] if cls < len(class_names) else str(cls),
                 "precision": precision,
                 "recall": recall,
                 "f1": f1,
@@ -123,12 +160,14 @@ def _seed_everything(seed: int) -> None:
     torch.manual_seed(seed)
 
 
-def _make_model(name: str) -> nn.Module:
+def _make_model(name: str, num_classes: int = NUM_CLASSES) -> nn.Module:
     if name == "cnn":
-        return PoseCNN()
+        return PoseCNN(num_classes)
+    if name == "tcn":
+        return PoseTCN(num_classes)
     if name == "mlp":
-        return PoseMLP()
-    raise ValueError(f"unknown model {name!r}; expected 'cnn' or 'mlp'")
+        return PoseMLP(num_classes)
+    raise ValueError(f"unknown model {name!r}; expected 'cnn', 'tcn', or 'mlp'")
 
 
 def _evaluate(
@@ -165,9 +204,12 @@ def train_model(
     lr: float = 0.001,
     patience: int = 8,
     device: str = "cpu",
+    class_names: tuple[str, ...] = CLASS_NAMES,
+    balanced: bool = False,
     output_dir: str | Path | None = None,
 ) -> dict:
     _seed_everything(seed)
+    started = time.perf_counter()
     torch_device = torch.device(device)
     train_x = torch.from_numpy(_to_model_input(data["train_x"]))
     train_y = torch.from_numpy(np.asarray(data["train_y"], dtype=np.int64))
@@ -176,9 +218,30 @@ def train_model(
     test_x = torch.from_numpy(_to_model_input(data["test_x"]))
     test_y = torch.from_numpy(np.asarray(data["test_y"], dtype=np.int64))
 
-    network = _make_model(model).to(torch_device)
+    num_classes = len(class_names)
+    for split, x, y in (
+        ("train", train_x, train_y),
+        ("val", val_x, val_y),
+        ("test", test_x, test_y),
+    ):
+        if not len(x) or y.shape != (len(x),) or not torch.isfinite(x).all():
+            raise ValueError(f"{split}: invalid or empty features/labels")
+        if y.min() < 0 or y.max() >= num_classes:
+            raise ValueError(f"{split}: label outside class range")
+    weights = None
+    if balanced:
+        counts = torch.bincount(train_y, minlength=num_classes)
+        if (counts == 0).any():
+            raise ValueError("balanced training requires all classes in train")
+        weights = (len(train_y) / (num_classes * counts)).to(torch_device)
+
+    def metrics(labels, predictions):
+        return compute_metrics(labels, predictions, num_classes, class_names)
+
+    network = _make_model(model, num_classes).to(torch_device)
     optimizer = torch.optim.AdamW(network.parameters(), lr=lr)
-    criterion = nn.CrossEntropyLoss()
+    criterion = nn.CrossEntropyLoss(weight=weights)
+    evaluation_loss = nn.CrossEntropyLoss()
     generator = torch.Generator().manual_seed(seed)
     loader = DataLoader(
         TensorDataset(train_x, train_y),
@@ -212,9 +275,9 @@ def train_model(
         train_loss = running_loss / seen if seen else 0.0
         train_acc = correct / seen if seen else 0.0
         val_loss, val_labels, val_preds = _evaluate(
-            network, val_x, val_y, criterion, torch_device
+            network, val_x, val_y, evaluation_loss, torch_device
         )
-        val_metrics = compute_metrics(val_labels, val_preds)
+        val_metrics = metrics(val_labels, val_preds)
         val_acc = val_metrics["accuracy"] or 0.0
         val_f1 = val_metrics["macro_f1"]
         history.append(
@@ -239,13 +302,20 @@ def train_model(
                 break
 
     network.load_state_dict(best_state)
-    _, val_labels, val_preds = _evaluate(network, val_x, val_y, criterion, torch_device)
-    _, test_labels, test_preds = _evaluate(
-        network, test_x, test_y, criterion, torch_device
+    _, val_labels, val_preds = _evaluate(
+        network, val_x, val_y, evaluation_loss, torch_device
     )
-    val_metrics = compute_metrics(val_labels, val_preds)
-    test_metrics = compute_metrics(test_labels, test_preds)
+    _, test_labels, test_preds = _evaluate(
+        network, test_x, test_y, evaluation_loss, torch_device
+    )
+    val_metrics = metrics(val_labels, val_preds)
+    test_metrics = metrics(test_labels, test_preds)
     result = {
+        "device": str(torch_device),
+        "gpu": torch.cuda.get_device_name(torch_device)
+        if torch_device.type == "cuda"
+        else None,
+        "elapsed_sec": time.perf_counter() - started,
         "model": model,
         "seed": seed,
         "epochs_run": len(history),
@@ -351,17 +421,43 @@ def load_dataset(path: str | Path) -> dict:
         return {key: archive[key] for key in required}
 
 
+def dataset_summary(data: dict, class_names: tuple[str, ...] = CLASS_NAMES) -> dict:
+    """Return reproducible split sizes and class distributions for an experiment."""
+    summary = {}
+    for split in ("train", "val", "test"):
+        labels = np.asarray(data[f"{split}_y"], dtype=np.int64)
+        counts = np.bincount(labels, minlength=len(class_names))
+        summary[split] = {
+            "samples": int(len(labels)),
+            "class_counts": {
+                class_names[index]: int(counts[index])
+                for index in range(len(class_names))
+            },
+            "class_fractions": {
+                class_names[index]: float(counts[index] / len(labels))
+                if len(labels)
+                else None
+                for index in range(len(class_names))
+            },
+        }
+    return summary
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Train and export pose classifier")
     parser.add_argument("--dataset", type=Path, default=None)
     parser.add_argument("--output-dir", type=Path, default=None)
-    parser.add_argument("--model", choices=("cnn", "mlp"), default="cnn")
+    parser.add_argument("--model", choices=("cnn", "tcn", "mlp"), default="cnn")
     parser.add_argument("--epochs", type=int, default=50)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--patience", type=int, default=8)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--lr", type=float, default=0.001)
     parser.add_argument("--device", default="cpu")
+    parser.add_argument(
+        "--task", choices=("pose", "urfall", "omnifall"), default="pose"
+    )
+    parser.add_argument("--balanced", action="store_true")
     parser.add_argument("--export-onnx", action="store_true")
     parser.add_argument(
         "--synthetic-smoke",
@@ -369,7 +465,12 @@ def main(argv: list[str] | None = None) -> int:
         help="run on synthetic data only (not for a real model manifest)",
     )
     args = parser.parse_args(argv)
+    source = None
+    dataset_sha256 = None
+    class_names = CLASS_NAMES if args.task == "pose" else FALL_CLASSES
     if args.synthetic_smoke:
+        if args.task != "pose" or args.dataset is not None:
+            parser.error("synthetic smoke requires pose task and no dataset")
         data = synthetic_smoke_data(args.seed)
         output_dir = args.output_dir or Path("artifacts") / "synthetic-smoke"
         print("WARNING: synthetic smoke data only; metrics are not real")
@@ -379,6 +480,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.output_dir is None:
             parser.error("--output-dir is required")
         data = load_dataset(args.dataset)
+        dataset_sha256 = _sha256_file(args.dataset)
+        with np.load(args.dataset, allow_pickle=False) as archive:
+            source = str(archive["source"]) if "source" in archive else None
+        if args.task == "omnifall":
+            if source not in {"OF-Syn", "GMDCSA24"}:
+                parser.error("expected an OmniFall dataset from prepare_omnifall.py")
+        if args.task == "pose" and source in {"OF-Syn", "GMDCSA24"}:
+            parser.error("binary OmniFall dataset requires --task omnifall")
         output_dir = args.output_dir
 
     result = train_model(
@@ -390,10 +499,52 @@ def main(argv: list[str] | None = None) -> int:
         lr=args.lr,
         patience=args.patience,
         device=args.device,
+        class_names=class_names,
+        balanced=args.balanced,
         output_dir=output_dir,
     )
+    (output_dir / "config.json").write_text(
+        json.dumps(
+            {
+                "dataset": str(args.dataset) if args.dataset is not None else None,
+                "dataset_sha256": dataset_sha256,
+                "model": args.model,
+                "task": args.task,
+                "classes": class_names,
+                "seed": args.seed,
+                "epochs": args.epochs,
+                "patience": args.patience,
+                "batch_size": args.batch_size,
+                "lr": args.lr,
+                "balanced": args.balanced,
+                "device": args.device,
+                "torch": torch.__version__,
+            },
+            ensure_ascii=False,
+            indent=2,
+            default=str,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (output_dir / "dataset_summary.json").write_text(
+        json.dumps(dataset_summary(data, class_names), ensure_ascii=False, indent=2)
+        + "\n",
+        encoding="utf-8",
+    )
     summary = {
-        "synthetic": bool(args.synthetic_smoke),
+        # A mixed dataset contains synthetic and real recordings, so it is not
+        # a synthetic-only run and must not be reported as one.
+        "synthetic": args.synthetic_smoke or source == "OF-Syn",
+        "source": source,
+        "dataset_sha256": dataset_sha256,
+        "task": args.task,
+        "classes": class_names,
+        "device": result["device"],
+        "gpu": result["gpu"],
+        "elapsed_sec": result["elapsed_sec"],
+        "torch": torch.__version__,
+        "parameters": vars(args),
         "model": result["model"],
         "best_epoch": result["best_epoch"],
         "epochs_run": result["epochs_run"],
@@ -418,7 +569,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     returncode = 0
     if args.export_onnx:
-        network = _make_model(args.model)
+        network = _make_model(args.model, len(class_names))
         network.load_state_dict(torch.load(output_dir / "best.pt", map_location="cpu"))
         export_result = export_onnx(
             network,
@@ -429,7 +580,9 @@ def main(argv: list[str] | None = None) -> int:
         summary["export"] = export_result
         if not export_result["passed"]:
             returncode = 1
-    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    report = json.dumps(summary, ensure_ascii=False, indent=2, default=str)
+    (output_dir / "run.json").write_text(report + "\n", encoding="utf-8")
+    print(report)
     return returncode
 
 

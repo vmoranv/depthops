@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import numpy as np
 
@@ -13,6 +15,7 @@ sys.path.insert(
     0, str(Path(__file__).resolve().parents[1] / "services" / "vision-service")
 )
 
+from src import inference, main
 from src.depth import (  # noqa: E402
     compute_anchors,
     depth_score,
@@ -24,6 +27,8 @@ from src.depth import (  # noqa: E402
     save_calibration,
     validate_calibration,
 )
+
+from scripts.calibrate_depth import calibrate_from_samples
 
 
 class DepthPreprocessTests(unittest.TestCase):
@@ -165,6 +170,103 @@ class AnchorTests(unittest.TestCase):
         bad_order = {**calibration, "anchors": {"far": 3.0, "mid": 2.0, "near": 1.0}}
         with self.assertRaises(ValueError):
             validate_calibration(bad_order)
+
+    def test_rejects_bad_sample_counts_and_overlapping_iqr(self) -> None:
+        calibration = make_calibration(compute_anchors(self._samples()), version="v1")
+        for field, value in (
+            ("sample_counts", {**calibration["sample_counts"], "far": 29}),
+            ("iqr", {**calibration["iqr"], "mid": [1.0, 2.5]}),
+            ("iqr", {**calibration["iqr"], "mid": [float("nan"), 2.5]}),
+            ("aggregation", "p99"),
+            ("target_hw", [256, 384]),
+        ):
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                validate_calibration({**calibration, field: value})
+
+    def test_pose_pipeline_starts_without_valid_depth(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "calibration.json"
+            settings = main.load_settings()
+            settings.update(
+                device_id="cam01",
+                calibration_path=str(path),
+                depth_model=str(path.with_suffix(".onnx")),
+                pose_landmarker_model=__file__,
+                pose_head_model=__file__,
+            )
+            with patch.object(main, "_REQUIRED_DEPS", ()):
+                self.assertEqual(main.check_readiness(settings), (True, None))
+            self.assertEqual(main._load_depth(settings), (None, "calibration_missing"))
+            path.write_text("{", encoding="utf-8")
+            self.assertIn("calibration_invalid", main._load_depth(settings)[1])
+            calibrate_from_samples(
+                self._samples(), version="v1", device_id="cam02", output_path=path
+            )
+            self.assertEqual(
+                main._load_depth(settings), (None, "calibration_device_mismatch")
+            )
+            settings["device_id"] = "cam02"
+            with (
+                patch.object(inference, "PoseLandmarker"),
+                patch.object(inference, "PoseClassifier"),
+                patch.object(main, "MqttPublisher"),
+                patch.object(main, "RtspSource"),
+                patch.object(main, "VisionRuntime"),
+                patch.object(main, "_mode"),
+                patch.object(main, "_ready"),
+                patch.object(main, "_model_loaded"),
+                patch.object(main, "_degraded_reason"),
+            ):
+                try:
+                    self.assertTrue(main._start_pipeline(settings))
+                    stats = main._stats()
+                    self.assertEqual(stats["mode"], "inference")
+                    self.assertIn("depth_model_unavailable", stats["degraded_reason"])
+                    self.assertIsNone(stats["calibration_version"])
+                finally:
+                    main._stop_pipeline()
+
+    def test_model_binding_and_late_depth_result(self) -> None:
+        calibration = calibrate_from_samples(
+            {"near": [1.0] * 30, "mid": [2.0] * 30, "far": [3.0] * 30},
+            version="v1",
+            direction="decreasing",
+            aggregation="p75",
+            model_path=__file__,
+            target_hw=(28, 28),
+        )
+        session = Mock()
+        session.get_inputs.return_value = [Mock()]
+        with patch.object(
+            inference, "_create_session", return_value=(session, "CPUExecutionProvider")
+        ):
+            with self.assertRaisesRegex(ValueError, "target_hw"):
+                inference.DepthEstimator(__file__, calibration)
+            with self.assertRaisesRegex(ValueError, "model mismatch"):
+                inference.DepthEstimator(
+                    __file__, {**calibration, "model_sha256": "0" * 64}
+                )
+            estimator = inference.DepthEstimator(
+                __file__, calibration, target_hw=(28, 28), timeout_sec=0.1
+            )
+        image = np.zeros((28, 28, 3), dtype=np.uint8)
+        bbox = (0, 0, 28, 28)
+        release = threading.Event()
+        session.run.side_effect = lambda *_: release.wait(5)
+        try:
+            self.assertEqual(estimator.predict(image, bbox)["reason"], "depth_timeout")
+            self.assertIsNone(estimator.predict(image, bbox)["depth_score"])
+            self.assertEqual(session.run.call_count, 1)
+        finally:
+            release.set()
+        self.assertTrue(estimator._running.acquire(timeout=1))
+        estimator._running.release()
+        session.run.side_effect = None
+        values = np.ones((28, 28), dtype=np.float32)
+        values[:, 16:] = 2.0
+        session.run.return_value = [values]
+        self.assertEqual(estimator.predict(image, bbox)["depth_score"], 0.5)
+        self.assertIsNone(estimator.last_error)
 
 
 if __name__ == "__main__":

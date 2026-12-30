@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import random
 import re
 from datetime import date
@@ -52,7 +53,7 @@ def parse_date(value: Any) -> date | None:
 
 
 def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return type(value) is int or (isinstance(value, float) and math.isfinite(value))
 
 
 def validate_index(records: list[dict]) -> list[str]:
@@ -132,6 +133,31 @@ def resolve_label(labels: dict) -> str:
     return "unknown"
 
 
+def _connected_groups(records: list[dict]) -> dict[str, list[int]]:
+    # Any chain of shared participants or recordings must stay in one split.
+    parents: dict[str, str] = {}
+    recording_owner: dict[str, str] = {}
+
+    def root(group: str) -> str:
+        while group != parents[group]:
+            parents[group] = parents[parents[group]]
+            group = parents[group]
+        return group
+
+    for record in records:
+        group = record["participant_group"]
+        parents.setdefault(group, group)
+        recording = record.get("recording_id")
+        if recording:
+            owner = recording_owner.setdefault(recording, group)
+            parents[root(group)] = root(owner)
+
+    groups: dict[str, list[int]] = {}
+    for position, record in enumerate(records):
+        groups.setdefault(root(record["participant_group"]), []).append(position)
+    return groups
+
+
 def assign_splits(
     records: list[dict],
     seed: int = 42,
@@ -143,12 +169,10 @@ def assign_splits(
     if total_ratio <= 0:
         raise ValueError("ratios must sum to a positive value")
     ratios = tuple(ratio / total_ratio for ratio in ratios)
-    groups: dict[str, list[int]] = {}
-    for position, record in enumerate(records):
-        key = str(record.get("participant_group", ""))
-        groups.setdefault(key, []).append(position)
+    groups = _connected_groups(records)
     keys = sorted(groups)
     random.Random(seed).shuffle(keys)
+    keys.sort(key=lambda key: len(groups[key]), reverse=True)
     total = len(records)
     targets = [ratio * total for ratio in ratios]
     counts = [0, 0, 0]
@@ -161,49 +185,39 @@ def assign_splits(
         for cls in classes
     }
     class_counts = {cls: [0, 0, 0] for cls in classes}
-    assigned: dict[str, int] = {}
+    result = [dict(record) for record in records]
+    active = [i for i, ratio in enumerate(ratios) if ratio > 0]
 
     def cost(split_index: int, size: int, group_classes: dict[str, int]) -> float:
-        value = (
-            (counts[split_index] + size - targets[split_index])
-            / max(targets[split_index], 1.0)
-        ) ** 2
+        # Compare change in total squared error, not absolute error of one split.
+        difference = counts[split_index] - targets[split_index]
+        value = (difference + size) ** 2 - difference**2
         for cls, amount in group_classes.items():
-            if amount:
-                target = class_targets[cls][split_index]
-                value += (
-                    0.5
-                    * (
-                        (class_counts[cls][split_index] + amount - target)
-                        / max(target, 1.0)
-                    )
-                    ** 2
-                )
+            delta = class_counts[cls][split_index] - class_targets[cls][split_index]
+            value += 0.5 * ((delta + amount) ** 2 - delta**2)
         return value
 
-    for key in keys:
+    for index, key in enumerate(keys):
         positions = groups[key]
         group_classes: dict[str, int] = {}
         for position in positions:
             cls = str(records[position].get("action", ""))
             group_classes[cls] = group_classes.get(cls, 0) + 1
+        empty = [i for i in active if counts[i] == 0]
+        candidates = empty if len(keys) - index == len(empty) else active
         best = min(
-            range(len(SPLITS)),
+            candidates,
             key=lambda split_index: (
                 cost(split_index, len(positions), group_classes),
                 split_index,
             ),
         )
-        assigned[key] = best
+        for position in positions:
+            result[position]["split"] = SPLITS[best]
         counts[best] += len(positions)
         for cls, amount in group_classes.items():
             class_counts[cls][best] += amount
 
-    result: list[dict] = []
-    for record in records:
-        item = dict(record)
-        item["split"] = SPLITS[assigned[str(record.get("participant_group", ""))]]
-        result.append(item)
     return result
 
 
@@ -260,6 +274,11 @@ def main(argv: list[str] | None = None) -> int:
             print(error)
         return 1
     result = assign_splits(records, seed=args.seed)
+    errors = validate_index(result)
+    if errors:
+        for error in errors:
+            print(error)
+        return 1
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
         json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

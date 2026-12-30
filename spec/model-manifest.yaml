@@ -1,5 +1,5 @@
 schema_version: "1.0"
-checked_on: "2026-12-28"
+checked_on: "2026-12-30"
 models:
   pose_landmarker:
     status: host_cpu_smoke_passed
@@ -16,14 +16,14 @@ models:
     landmarks: 33
     features_per_landmark: [x_centered_scaled, y_centered_scaled, visibility]
   pose_temporal_head:
-    status: pending_training
+    status: trained_mixed_dataset
     file: models/pose_temporal_head.onnx
     source: project_training
-    revision: null
-    license: null
-    dataset_revision: null
-    size_bytes: null
-    sha256: null
+    revision: "cnn-seed42-balanced-50ep-patience8"
+    license: "mixed-public-datasets-see-artifacts-and-source-terms"
+    dataset_revision: "sha256:8d24751422f90145810db15582fe10cf6a85cf3388ce85ad69f5a399ab81beeb"
+    size_bytes: 104771
+    sha256: bd19ff659849ed48c90fa157527e2f6d241769a2e209f80211d4515bcad82637
     opset: 17
     input: {name: features, dtype: float32, shape: [1, 102, 16]}
     extra_features: [foot_x_normalized, foot_y_normalized, foot_valid]
@@ -32,6 +32,12 @@ models:
     sample_fps: 5
     training_stride: 4
     inference_stride: 1
+    training_sources: [OF-Syn, GMDCSA24, URFall]
+    validation_macro_f1: 0.5177902553591044
+    test_macro_f1: 0.45328481759307077
+    export_label_agreement: 1.0
+    export_max_abs_error: 1.52587890625e-05
+    note: "Mixed synthetic and real/public data. Metrics are window-level and the intrusion class is sparse."
   depth_anything_v2_small:
     status: host_cpu_smoke_passed
     file: models/depth_anything_v2_vits_dynamic.onnx
