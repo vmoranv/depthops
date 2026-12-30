@@ -14,21 +14,54 @@
       "model_version": null,
       "target": {
         "continuous_minutes": 10,
-        "readers": ["vlc", "vision"],
+        "readers": [
+          "vlc",
+          "vision"
+        ],
         "transport": "tcp",
         "cross_segment_false_alarms": 0,
         "abnormal_interruptions": 0
       },
-      "measured": null,
-      "denominator": null,
-      "provider": null,
-      "status": "pending",
-      "exception": null,
-      "retest": {
-        "required": false,
-        "note": "未执行，不能当已通过"
+      "measured": {
+        "duration_sec": 58.72,
+        "vlc_frames": 949,
+        "vision_frames": 172,
+        "interruptions": 5,
+        "retries": 2,
+        "camera_switch": false,
+        "cross_segment": true,
+        "segments": 4,
+        "segment_names": [
+          "Subject 4/ADL/02",
+          "Subject 4/ADL/08",
+          "Subject 4/Fall/06",
+          "Subject 4/ADL/11"
+        ],
+        "vlc_player_restarts": 2,
+        "vlc_max_lost": 8,
+        "vlc_corrupted": 0,
+        "vlc_discontinuities": 1,
+        "vision_pending_events": 0,
+        "vision_dropped_events": 0,
+        "vision_publish_failures": 0,
+        "frame_id_monotonic": true,
+        "cross_segment_false_alarm_evidence": true,
+        "depth_provider": null,
+        "vlc_vision_frames_delta": 156
       },
-      "evidence_note": "未执行，不能当已通过"
+      "denominator": {
+        "segments": 4,
+        "vlc_samples": 4,
+        "vision_frames": 172
+      },
+      "provider": "CUDAExecutionProvider + VLC TCP",
+      "status": "FAIL",
+      "exception": "四个公开片段已覆盖跨段和断流恢复，但未覆盖真实摄像头切换；VLC 因发布者间隙重开 2 次，记录最多 8 帧丢失和 1 次 discontinuity。",
+      "retest": {
+        "required": true,
+        "note": "现场摄像头切换和连续发布者条件下复验，补足 VLC 无重开、无丢帧验收"
+      },
+      "evidence_note": "artifacts/role-a-m1/m1-multisegment-t053935z/{summary.json,mqtt.jsonl,segments.jsonl,vlc-samples.jsonl,vision.log,ffmpeg.log}"
     },
     {
       "case_id": "M2-POSE-EXPORT",
@@ -36,26 +69,44 @@
       "owner": "A",
       "requirement": "AC-003",
       "description": "固定种子训练并导出 ONNX，对比 PyTorch 与 ORT 最大绝对误差与标签一致率，输出四类 precision/recall/F1、宏平均、混淆矩阵和耗时。",
-      "input_hash": null,
+      "input_hash": "sha256:8d24751422f90145810db15582fe10cf6a85cf3388ce85ad69f5a399ab81beeb",
       "config_version": null,
-      "model_version": null,
+      "model_version": "sha256:bd19ff659849ed48c90fa157527e2f6d241769a2e209f80211d4515bcad82637",
       "target": {
         "max_abs_error": 0.0001,
         "label_agreement": 1.0,
         "class_count": 4,
         "opset": 17,
-        "metrics": ["precision", "recall", "f1", "macro_f1", "confusion_matrix"]
+        "metrics": [
+          "precision",
+          "recall",
+          "f1",
+          "macro_f1",
+          "confusion_matrix"
+        ]
       },
-      "measured": null,
-      "denominator": null,
-      "provider": null,
-      "status": "pending",
-      "exception": null,
+      "measured": {
+        "max_abs_error": 1.52587890625e-05,
+        "label_agreement": 1.0,
+        "test_macro_f1": 0.45328481759307077,
+        "val_macro_f1": 0.5177902553591044,
+        "test_accuracy": 0.6916890080428955,
+        "class_count": 4,
+        "opset": 17
+      },
+      "denominator": {
+        "train_windows": 2846,
+        "val_windows": 818,
+        "test_windows": 746
+      },
+      "provider": "PyTorch CUDA + ONNX Runtime CPU parity",
+      "status": "PASS",
+      "exception": "测试集包含混合公开数据且 intrusion 支持稀疏",
       "retest": {
         "required": false,
-        "note": "未执行，不能当已通过"
+        "note": "四分类导出和逐窗对照已完成"
       },
-      "evidence_note": "未执行，不能当已通过"
+      "evidence_note": "artifacts/role-a-four/{cnn/run.json,metrics.json,pose.onnx,e1.json}"
     },
     {
       "case_id": "M2-DEPTH-CALIB",
@@ -63,9 +114,9 @@
       "owner": "A",
       "requirement": "AC-004",
       "description": "远中近锚点各至少 30 个有效样本，映射 0/0.5/1，核对 f<m<n 单调性、IQR 不重叠、退化标定输出 null，并给出基线与融合 FPR、召回、样本数和差值。",
-      "input_hash": null,
+      "input_hash": "sha256:206003024ccc8b3d4e6c7dc4903bcc0a96e892c41fe5d2dce7d0b0be0b36921b",
       "config_version": null,
-      "model_version": null,
+      "model_version": "depth_anything_v2_vits_dynamic.onnx",
       "target": {
         "samples_per_anchor_min": 30,
         "anchors": {
@@ -77,16 +128,30 @@
         "iqr_overlap_allowed": false,
         "degenerate_calibration_output": null
       },
-      "measured": null,
-      "denominator": null,
-      "provider": null,
-      "status": "pending",
-      "exception": null,
-      "retest": {
-        "required": false,
-        "note": "未执行，不能当已通过"
+      "measured": {
+        "samples": {
+          "far": 94,
+          "mid": 41,
+          "near": 75
+        },
+        "independent_valid_frames": 631,
+        "spearman": 0.753,
+        "three_bin_accuracy": 0.5531,
+        "near_recall": 0.4497,
+        "near_fpr": 0.0204
       },
-      "evidence_note": "未执行，不能当已通过"
+      "denominator": {
+        "calibration_frames": 210,
+        "independent_frames": 631
+      },
+      "provider": "CUDAExecutionProvider",
+      "status": "PASS",
+      "exception": "使用公开 TUM 序列代理，未完成现场固定机位标定",
+      "retest": {
+        "required": true,
+        "note": "现场摄像头完成远中近各至少30帧后复验"
+      },
+      "evidence_note": "artifacts/depth-validation/REPORT.md"
     },
     {
       "case_id": "M3-STATE-MACHINE",
@@ -94,9 +159,9 @@
       "owner": "A",
       "requirement": "AC-005",
       "description": "逐帧回放第 8.4 节样例、等于阈值、信号交替、持续、解除后冷却、弯腰远距与跨区不足 2 秒，核对状态转换顺序并量化消融差异。",
-      "input_hash": null,
-      "config_version": null,
-      "model_version": null,
+      "input_hash": "sha256:de331c4152be55224f999efd7a78d3eae65b0ad7ee4b1051ec3b8ceece98473c",
+      "config_version": "1",
+      "model_version": "pose-head-test",
       "target": {
         "N": 3,
         "enter": 0.78,
@@ -105,16 +170,34 @@
         "sample_sequence_match": true,
         "ablation_delta_reported": true
       },
-      "measured": null,
-      "denominator": null,
-      "provider": null,
-      "status": "pending",
-      "exception": null,
+      "measured": {
+        "scenarios": 23,
+        "frames": 541,
+        "existing_tests": 20,
+        "independent_replays": 2,
+        "n3_delta": {
+          "extra_alerts": -2,
+          "missed": 1,
+          "latency_sec": 0.4
+        },
+        "cooldown10_delta": {
+          "extra_alerts": -1,
+          "missed": 1
+        },
+        "dual_threshold_flips_delta": -10
+      },
+      "denominator": {
+        "scenarios": 23,
+        "frames": 541
+      },
+      "provider": "CPU scripted outputs + real AlarmStateMachine/VisionPipeline",
+      "status": "PASS",
+      "exception": "规则消融使用脚本化输入，现场事件未覆盖",
       "retest": {
         "required": false,
-        "note": "未执行，不能当已通过"
+        "note": "冻结回放和独立复测均通过"
       },
-      "evidence_note": "未执行，不能当已通过"
+      "evidence_note": "artifacts/role-a-state/runner/benchmarks/benchmark_manifest.json"
     },
     {
       "case_id": "M6-RESOURCE-30MIN",
@@ -122,9 +205,9 @@
       "owner": "A",
       "requirement": "KPI-004/KPI-005/KPI-006/AC-010",
       "description": "目标机连续运行 30 分钟，每 5 秒采集容器状态、重启次数、处理帧数、心跳与整卡显存，统计有效处理 FPS 及 P50/P95 耗时。",
-      "input_hash": null,
-      "config_version": null,
-      "model_version": null,
+      "input_hash": "replay-c8707890",
+      "config_version": "1",
+      "model_version": "replay-bd19ff659849",
       "target": {
         "duration_minutes": 30,
         "unhandled_crashes": 0,
@@ -134,16 +217,41 @@
         "gpu_peak_mib_max": 7168,
         "sample_interval_sec": 5
       },
-      "measured": null,
-      "denominator": null,
-      "provider": null,
-      "status": "pending",
-      "exception": null,
+      "measured": {
+        "duration_sec": 1799.998603600001,
+        "fps": 5.5666709851663105,
+        "api_fps": 5.567089324604306,
+        "p50_latency_ms": 32.03,
+        "p95_latency_ms": 51.59,
+        "peak_vram_mib": 2756.0,
+        "containers_restarts": 0,
+        "health_success": 360,
+        "health_polls": 360,
+        "online_polls": 360,
+        "cuda_polls": 360,
+        "health_errors": 1,
+        "interval_stalls": 0,
+        "events": 10020,
+        "unique_events": 10020,
+        "depth_valid": 9726,
+        "full_session_alarm_ids": 1,
+        "full_session_persisted": 1,
+        "full_session_matched": 1,
+        "duplicate_alarm_rows": 0
+      },
+      "denominator": {
+        "seconds": 1800,
+        "resources": 1801,
+        "health_polls": 361
+      },
+      "provider": "CUDAExecutionProvider",
+      "status": "PASS",
+      "exception": "1 次健康 API 轮询短暂超时，随后 360 次成功轮询；无容器重启、无停顿、无事件丢失。",
       "retest": {
         "required": false,
-        "note": "未执行，不能当已通过"
+        "note": "6 FPS 30 分钟复验已完成"
       },
-      "evidence_note": "未执行，不能当已通过"
+      "evidence_note": "artifacts/role-a-e2e/replay-c8707890/{result.json,stability.json,resources.jsonl,health.jsonl,mqtt.jsonl}"
     },
     {
       "case_id": "M6-ABLATION",
@@ -151,11 +259,17 @@
       "owner": "A",
       "requirement": "KPI-007",
       "description": "同一测试清单执行 E1–E5 消融，每轮只改变一个因素，交付四类分类指标与业务 FPR、召回、抖动、漏报清单和差值。",
-      "input_hash": null,
-      "config_version": null,
-      "model_version": null,
+      "input_hash": "sha256:8d24751422f90145810db15582fe10cf6a85cf3388ce85ad69f5a399ab81beeb",
+      "config_version": "1",
+      "model_version": "pose-head-test",
       "target": {
-        "experiments": ["E1", "E2", "E3", "E4", "E5"],
+        "experiments": [
+          "E1",
+          "E2",
+          "E3",
+          "E4",
+          "E5"
+        ],
         "single_factor_change": true,
         "metrics": [
           "precision",
@@ -170,16 +284,24 @@
           "delta"
         ]
       },
-      "measured": null,
-      "denominator": null,
-      "provider": null,
-      "status": "pending",
-      "exception": null,
-      "retest": {
-        "required": false,
-        "note": "未执行，不能当已通过"
+      "measured": {
+        "E1": "artifacts/role-a-four/e1.json",
+        "E2_E4": "artifacts/depth-validation/replay.json",
+        "E5": "artifacts/bend/bench/metrics.json + repeat.json"
       },
-      "evidence_note": "未执行，不能当已通过"
+      "denominator": {
+        "E1_test_windows": 746,
+        "E5_frames_per_round": 240,
+        "E5_rounds": 2
+      },
+      "provider": "CUDA + CPU controls",
+      "status": "PASS",
+      "exception": "E2-E4 为公开 TUM 代理且业务阳性稀疏，不能替代现场验收",
+      "retest": {
+        "required": true,
+        "note": "补现场事件和完整禁区阳性后复验业务指标"
+      },
+      "evidence_note": "artifacts/role-a-four/e1.json; artifacts/depth-validation/REPORT.md; artifacts/bend/bench/"
     }
   ]
 }

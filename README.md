@@ -8,7 +8,7 @@
 - 从 Mosquitto 接收结构化事件，FastAPI 校验布防与配置版本，SQLite 幂等入库，通过 WebSocket 通知页面并调用反馈适配器。
 - 在中文控制台布撤防、修改双阈值、筛选与翻页、确认告警。反馈适配器可查询最近一次指令。
 
-当前处于 M0。视觉容器提供健康、状态和指标接口，`ready=false`。模拟事件用于控制链联调。成员 A 的数据索引、输入清单、特征提取、训练/导出、深度标定、模型基准和视觉运行时模块代码已落地，`benchmarks/frozen_matrix.json` 已冻结 6 条 A 主责用例，单元测试与合成数据 smoke 已通过；真实授权素材、真实模型权重/标定、真实 GPU 推理、RTSP 双读和 30 分钟资源证据仍待补齐，无模型时视觉服务仍返回 `bootstrap-stub`/`ready=false`。真实视频识别、自训 ONNX、机位标定、抓拍、统计与虚拟形象语音动画按 M1–M6 实施，其中 M6 负责实验、资源记录和课程交付。
+当前已具备公开数据训练的四分类 ONNX 姿态头、Depth Anything V2 二维相对深度支路和 GPU RTSP/MQTT/SQLite/反馈联调。视觉服务在模型齐全时进入 `inference`，缺少现场标定时保留姿态与禁区支路并报告 `calibration_missing`。四分类测试宏 F1 为 0.4533，ONNX 标签一致率为 1.0。原 5.2 FPS 资源轮次达到 4.9028 FPS，低于 5 FPS 下限。随后以 6 FPS 配置完成 1800 秒复验，实测 5.5667 FPS，六容器零重启，事件无丢失，矩阵状态以 `benchmarks/frozen_matrix.json` 为准。现场远中近标定、真实摄像头切换和完整 intrusion 阳性仍是发布前门槛。
 
 ## 首次启动
 

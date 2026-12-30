@@ -108,7 +108,7 @@ docker compose down
 
 ## 6. 成员 A 数据、训练、标定与视觉运行时流水线
 
-以下命令均在仓库根目录执行。当前 `models/` 仅保留说明文件，没有真实姿态头 ONNX、深度 ONNX 和现场标定 JSON；没有真实素材时只能运行单元测试、合成数据 smoke 和输入清单校验，不得把合成结果当作正式模型指标。
+以下命令均在仓库根目录执行。当前 `models/` 已有 MediaPipe 任务文件、Depth Anything V2 权重和本轮四分类 CNN 权重 `pose_temporal_head.onnx`。现场标定 JSON 仍缺失，因此默认入口会对深度支路报告 `calibration_missing`，不能把公开 TUM 标定当作现场机位标定。四分类训练使用 OF-Syn、GMDCSA24 和 URFall 的混合公开数据，窗口指标与现场事件验收分开记录。
 
 ### 6.1 数据索引与输入清单
 
@@ -136,9 +136,12 @@ python scripts/push_video.py --segments artifacts/<run_id>/inputs/segments.json
 
 ### 6.2 特征提取、训练与导出
 
+按上节生成分组索引。每条完整录制独立提取一次，缓存文件以 `recording_id.npz` 命名。以下第一行以录制 ID `sample` 为例。每段标注采用左闭右开时间区间，至少需要 16 个连续有效样本。组装后核对三组四类支持数，再启动训练。CPU 环境可将 `--device cuda` 改为 `--device cpu`。本轮已完成的混合公开数据集包含 OF-Syn、GMDCSA24 和 URFall，窗口与事件级结果分开记录。
+
 ~~~bash
 python scripts/extract_features.py --video data/videos/sample.mp4 --model models/pose_landmarker_lite.task --output artifacts/<run_id>/features/sample.npz --fps 5 --stride 4 --window 16
-python scripts/train_pose.py --dataset artifacts/<run_id>/features/dataset.npz --output-dir artifacts/<run_id>/models/pose --model cnn --epochs 50 --seed 42 --export-onnx
+python scripts/build_dataset.py --index data/index.split.json --features-dir artifacts/<run_id>/features --output artifacts/<run_id>/features/dataset.npz
+python scripts/train_pose.py --dataset artifacts/<run_id>/features/dataset.npz --output-dir artifacts/<run_id>/models/pose --model cnn --epochs 50 --seed 42 --device cuda --export-onnx
 ~~~
 
 没有真实数据时可运行合成数据 smoke，仅验证训练、早停、指标输出和 ONNX 导出的代码路径，输出目录会写入 `synthetic: true`：
@@ -148,6 +151,44 @@ python scripts/train_pose.py --synthetic-smoke --epochs 2 --export-onnx --output
 ~~~
 
 训练输出 `best.pt`、`history.json`、`metrics.json` 和可选的 `pose.onnx`。导出后脚本在同一批验证窗口比较 PyTorch 与 ORT，要求最大绝对误差 ≤1e-4 且标签一致率 1.0。
+
+本轮训练和消融复现命令如下：
+
+~~~bash
+python scripts/prepare_four.py
+python scripts/train_pose.py --task pose --dataset artifacts/role-a-four/dataset.npz --output-dir artifacts/role-a-four/cnn --model cnn --balanced --device cuda --export-onnx
+python scripts/train_pose.py --task pose --dataset artifacts/role-a-four/dataset.npz --output-dir artifacts/role-a-four/mlp --model mlp --balanced --device cuda --export-onnx
+python scripts/ablate_pose.py --directory artifacts/role-a-four --device cuda
+~~~
+
+数据集 SHA-256 为 `8d24751422f90145810db15582fe10cf6a85cf3388ce85ad69f5a399ab81beeb`。训练脚本会在 `run.json` 中记录数据摘要，混合来源不会被标记为 synthetic-only。
+
+#### UR Fall 二分类实验
+
+从校方页面获取 camera 0 的 30 段 fall 和 40 段 adl 预览 MP4、对应的 70 份同步 CSV 以及 urfall-cam0-falls.csv 和 urfall-cam0-adls.csv。将 142 个文件按原名放到 artifacts/urfall-5060/raw/。准备 FFmpeg、模型清单指定的 MediaPipe Lite 和支持 CUDA 的 PyTorch。数据按 CC BY-NC-SA 4.0 用于非商业学术实验，引用见第五章。[校方数据页](https://fenix.ur.edu.pl/mkepski/ds/uf.html)
+
+~~~bash
+python scripts/prepare_urfall.py --root artifacts/urfall-5060 --fps 10
+python scripts/train_pose.py --task urfall --dataset artifacts/urfall-5060/10fps/dataset.npz --output-dir artifacts/urfall-5060/10fps/cnn --model cnn --balanced --device cuda --export-onnx
+python scripts/train_pose.py --task urfall --dataset artifacts/urfall-5060/10fps/dataset.npz --output-dir artifacts/urfall-5060/10fps/mlp --model mlp --balanced --device cuda --export-onnx
+~~~
+
+复跑 5 FPS 时把采样率改成 5，训练路径同步改为 5fps。各目录保存 split.json、dataset.npz，每种模型独立保存 run.json、训练历史、最佳权重和 ONNX。二分类输出顺序为 non_fall、fall，视觉服务要求四类输入头，请将实验权重保存在独立目录。
+
+#### OmniFall 二分类实验
+
+将 [OmniFall](https://huggingface.co/datasets/simplexsigil2/omnifall/tree/83572a37b9e3081df8c06a56874b1d1f2a19386c) 放到 `artifacts/omnifall/upstream`，保持官方目录结构。OF-Syn 需要 Git LFS 实体文件 `data_files/omnifall-synthetic_av1.tar` 和 FFmpeg 的 AV1 解码器。实拍实验另取 [GMDCSA24](https://doi.org/10.5281/zenodo.12921216)，将含 `Subject 1` 等目录的根路径传给 `--gmdcsa24`。OmniFall README 的 License 部分对标注及划分声明 CC BY-NC-SA 4.0，原视频遵循各自来源的条款。
+
+Windows 下可将已校验的 9,716,480,000 字节归档放在下方 `--archive` 指定的位置，仓库内只保留 LFS 指针。直接使用完整检出的仓库时，省略该选项。归档 SHA-256 为 `c1f7b3beeedf2ffbdb3a3c131da512ceef0d788a93aac93c656b3978a945f13a`。
+
+```bash
+python scripts/prepare_omnifall.py --root artifacts/omnifall/upstream --archive artifacts/omnifall/omnifall-synthetic_av1.tar --train-per-class 512 --output artifacts/omnifall/syn.npz
+python scripts/train_pose.py --task omnifall --dataset artifacts/omnifall/syn.npz --output-dir artifacts/omnifall/syn-cnn --model cnn --balanced --device cuda --export-onnx
+python scripts/prepare_omnifall.py --root artifacts/omnifall/upstream --gmdcsa24 artifacts/omnifall/gmdcsa24 --output artifacts/omnifall/real.npz
+python scripts/train_pose.py --task omnifall --dataset artifacts/omnifall/real.npz --output-dir artifacts/omnifall/real-cnn --model cnn --balanced --device cuda --export-onnx
+```
+
+OF-Syn 使用官方 random 划分和种子 42，在各集合内按整段是否含 fall 或 fallen 分层抽取，训练每组上限 512 段，验证及测试各 128 段。省略抽样参数可处理全部录像。GMDCSA24 使用官方跨参与者划分。两者均按 5 FPS、连续 16 帧、步长 4 组窗，以最后一帧的左闭右开区间为准，fall 和 fallen 合为正类，排除 other、重叠和缺失标签。NPZ 中的 records 记录每段的划分和窗口目标，空目标表示无可用窗口。二分类 ONNX 仅供离线实验，线上四分类接口另需 bend 和 intrusion 标注。
 
 ### 6.3 深度标定
 
@@ -160,7 +201,7 @@ python scripts/calibrate_depth.py --model models/depth_anything_v2_vits_dynamic.
 
 ### 6.4 视觉服务启动与环境变量
 
-`vision-service` 启动时检查 `POSE_LANDMARKER_MODEL`、`POSE_HEAD_MODEL`、`DEPTH_MODEL`、`CALIBRATION_PATH` 四个文件及 `cv2`、`numpy`、`onnxruntime`、`mediapipe` 依赖。任一缺失时服务保持 `bootstrap-stub`，`/health` 返回 `ready=false` 和 `degraded_reason`（如 `models_missing: ...`），这是当前无真实模型时的预期行为。四个文件齐全且依赖可导入时，服务启动 RTSP 采集、配置轮询、状态机、抓拍、MQTT 发布和后台线程。
+视觉服务需要 MediaPipe 任务文件、四分类姿态头和运行依赖。缺少任一必需项时，健康接口返回 `bootstrap-stub` 和 `ready=false`。深度权重、标定缺失或机位不匹配时，检查 `degraded_reason`，姿态和禁区判定可以继续运行。用 `/metrics` 核对各模型 provider 和待发、丢弃、发布失败数。MQTT 重试队列在内存中最多保存 100 条，进程重启后清空。
 
 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
