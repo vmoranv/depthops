@@ -97,7 +97,11 @@ class MqttPublisher:
             return False
         try:
             info = client.publish(topic, data, qos=self.qos, retain=retain)
-            return info is not None
+            if info is None or getattr(info, "rc", 0) != 0:
+                self.last_error = f"mqtt_publish_failed: rc={getattr(info, 'rc', None)}"
+                return False
+            self.last_error = None
+            return True
         except Exception as exc:
             self.last_error = f"mqtt_publish_failed: {exc}"
             return False

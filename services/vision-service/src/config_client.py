@@ -28,6 +28,10 @@ class ConfigCache:
         return self._last_ok
 
     def adopt(self, payload: dict[str, Any], now: float) -> VisionConfig:
+        # SQLite-backed control APIs serialize the boolean column as 0 or 1.
+        armed = payload.get("is_armed") if isinstance(payload, dict) else None
+        if type(armed) is int and armed in (0, 1):
+            payload = {**payload, "is_armed": bool(armed)}
         config = VisionConfig.from_mapping(payload)
         self._config = config
         self._last_ok = float(now)

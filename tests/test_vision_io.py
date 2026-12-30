@@ -10,17 +10,21 @@ from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 sys.path.insert(
     0, str(Path(__file__).resolve().parents[1] / "services" / "vision-service")
 )
 
 from src import snapshot as snapshot_module  # noqa: E402
+from src.capture import RtspSource, SampleClock
 from src.config_client import (  # noqa: E402
     ConfigCache,
     fetch_config,
     poll_config,
     poll_with_fetcher,
 )
+from src.pipeline import VisionPipeline
 from src.snapshot import (  # noqa: E402
     resolve_snapshot_path,
     snapshot_key,
@@ -39,6 +43,51 @@ def payload(version: int = 1) -> dict[str, object]:
     }
 
 
+class CaptureTimestampTests(unittest.TestCase):
+    def test_sample_deadlines_resist_jitter_and_skip_missed_slots(self) -> None:
+        clock = SampleClock(5.0)
+        samples = [0.0, 0.223, 0.406, 0.600, 0.810, 1.0]
+        self.assertTrue(all(clock.should_sample(t) for t in samples))
+        self.assertTrue(clock.should_sample(5.19))
+        self.assertFalse(clock.should_sample(5.20))
+        self.assertTrue(clock.should_sample(5.39))
+
+    def test_missing_pts_preserves_live_timing_and_detects_real_rollback(self) -> None:
+        # A decoder can temporarily return -1 or NaN between valid positions.
+        capture = mock.Mock()
+        capture.get.side_effect = [1000, -1, 1500, float("nan"), 500]
+        frame = np.ones((8, 8, 3), dtype=np.uint8)
+        capture.read.return_value = (True, frame)
+        clock = mock.Mock(side_effect=[99.75, 100, 100.25, 100.5, 100.75, 101])
+        detector = mock.Mock()
+        detector.detect.return_value = None
+        pipeline = VisionPipeline(pose_landmarker=detector)
+        with mock.patch("cv2.VideoCapture", return_value=capture):
+            frames = RtspSource("rtsp://test", clock=clock).frames()
+            self.addCleanup(frames.close)
+            for position in (1.0, None, 1.5, None):
+                info = next(frames)
+                self.assertEqual(info["media_time"], position)
+                self.assertEqual(pipeline.step(info)["media_time"], position)
+            reset = next(frames)
+            self.assertEqual(reset["reason"], "time_rollback")
+            self.assertEqual(reset["media_time"], 0.5)
+            pipeline.step(reset)
+            self.assertEqual(pipeline.step(next(frames))["media_time"], 0.5)
+        self.assertEqual(
+            [call.args[1] for call in detector.detect.call_args_list],
+            [100000, 100250, 100500, 100750, 101000],
+        )
+
+    def test_file_playback_preserves_media_timestamps(self) -> None:
+        detector = mock.Mock()
+        detector.detect.return_value = None
+        pipeline = VisionPipeline(pose_landmarker=detector)
+        frame = np.ones((8, 8, 3), dtype=np.uint8)
+        pipeline.step({"frame": frame, "media_time": 0.125, "capture_monotonic": 100})
+        self.assertEqual(detector.detect.call_args.args[1], 125)
+
+
 class ConfigCacheTests(unittest.TestCase):
     def test_cache_freshness_boundary(self) -> None:
         cache = ConfigCache(poll_interval=2.0, stale_after=6.0)
@@ -53,6 +102,17 @@ class ConfigCacheTests(unittest.TestCase):
         self.assertTrue(cache.is_fresh(106.0))
         self.assertFalse(cache.is_fresh(106.001))
         self.assertAlmostEqual(cache.seconds_since_refresh(103.0), 3.0)
+
+    def test_sqlite_arming_flag_only_accepts_binary_integers(self) -> None:
+        cache = ConfigCache()
+        for value in (0, 1):
+            data = {**payload(1), "is_armed": value}
+            self.assertIs(cache.adopt(data, now=1).is_armed, bool(value))
+            self.assertIs(type(data["is_armed"]), int)
+        for invalid in (2, -1, "0", 1.0, None):
+            with self.assertRaises(ValueError):
+                cache.adopt({**payload(1), "is_armed": invalid}, now=2)
+        self.assertEqual(cache.last_ok, 1)
 
     def test_invalid_adopt_keeps_old_config_and_refresh_time(self) -> None:
         cache = ConfigCache(stale_after=6.0)
