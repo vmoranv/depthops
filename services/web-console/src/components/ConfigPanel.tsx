@@ -14,26 +14,47 @@ export function ConfigPanel({
   config: Config | null;
   onConfig: (config: Config | null) => void;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<{
+    enter: string;
+    exit: string;
+  } | null>(null);
+
   const [saving, setSaving] = useState(false);
-  const [enter, setEnter] = useState('');
-  const [exit, setExit] = useState('');
+
+  const editing = draft !== null;
+
+  const enter =
+    draft?.enter ?? (config ? String(config.enter_thresh) : '');
+
+  const exit =
+    draft?.exit ?? (config ? String(config.exit_thresh) : '');
   const [message, setMessage] = useState(HINT);
   const [tone, setTone] = useState<Tone>('');
 
-  function display(value: Config) {
-    if (!editing) {
-      setEnter(String(value.enter_thresh));
-      setExit(String(value.exit_thresh));
-    }
-    onConfig(value);
-    setSaving(false);
-  }
+
   async function update(toggle: boolean) {
     if (!config || saving) return;
     const nextEnter = toggle ? config.enter_thresh : Number(enter);
     const nextExit = toggle ? config.exit_thresh : Number(exit);
-    if (!toggle && !(nextEnter > nextExit)) {
+    if (
+      !toggle &&
+      (
+        enter.trim() === '' ||
+        exit.trim() === '' ||
+        !Number.isFinite(nextEnter) ||
+        !Number.isFinite(nextExit) ||
+        nextEnter < 0 ||
+        nextEnter > 1 ||
+        nextExit < 0 ||
+        nextExit > 1
+      )
+    ) {
+      setMessage('请输入 0–1 范围内的有效数值。');
+      setTone('high');
+      return;
+    }
+
+    if (!toggle && nextEnter <= nextExit) {
       setMessage('进入阈值须高于退出阈值。');
       setTone('high');
       return;
@@ -55,9 +76,20 @@ export function ConfigPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(changes),
       });
-      if (!toggle) setEditing(false);
-      display(updated);
-      setMessage(editing ? '布防状态已更新，阈值待保存。' : '配置已保存。');
+      onConfig(updated);
+
+      if (!toggle) {
+        setDraft(null);
+      }
+
+      setSaving(false);
+
+      setMessage(
+        toggle && editing
+          ? '布防状态已更新，阈值待保存。'
+          : '配置已保存。'
+      );
+
       setTone('ok');
     } catch (error) {
       setSaving(false);
@@ -107,13 +139,15 @@ export function ConfigPanel({
                   type="number"
                   min="0"
                   max="1"
-                  step="any"
+                  step="0.01"
                   required
                   inputMode="decimal"
                   value={enter}
                   onChange={(event) => {
-                    setEnter(event.target.value);
-                    setEditing(true);
+                    setDraft({
+                      enter: event.target.value,
+                      exit: exit,
+                    });
                     setMessage(HINT);
                     setTone('');
                   }}
@@ -126,13 +160,15 @@ export function ConfigPanel({
                   type="number"
                   min="0"
                   max="1"
-                  step="any"
+                  step="0.01"
                   required
                   inputMode="decimal"
                   value={exit}
                   onChange={(event) => {
-                    setExit(event.target.value);
-                    setEditing(true);
+                    setDraft({
+                      enter: enter,
+                      exit: event.target.value,
+                    });
                     setMessage(HINT);
                     setTone('');
                   }}
