@@ -108,7 +108,7 @@ docker compose down
 
 ## 6. 成员 A 数据、训练、标定与视觉运行时流水线
 
-以下命令均在仓库根目录执行。当前 `models/` 已有 MediaPipe 任务文件、Depth Anything V2 权重和本轮四分类 CNN 权重 `pose_temporal_head.onnx`。现场标定 JSON 仍缺失，因此默认入口会对深度支路报告 `calibration_missing`，不能把公开 TUM 标定当作现场机位标定。四分类训练使用 OF-Syn、GMDCSA24 和 URFall 的混合公开数据，窗口指标与现场事件验收分开记录。
+以下命令均在仓库根目录执行。干净检出中的 `models/` 仅有说明文件。MediaPipe 任务文件、Depth Anything V2 权重和本轮四分类 CNN 权重 `pose_temporal_head.onnx` 需按[模型清单](../spec/model-manifest.yaml)从外部或本地产物注入 `models/`。现场标定 JSON 仍缺失，因此默认入口会对深度支路报告 `calibration_missing`，不能把公开 TUM 标定当作现场机位标定。四分类训练使用 OF-Syn、GMDCSA24 和 URFall 的混合公开数据，窗口指标与现场事件验收分开记录。
 
 ### 6.1 数据索引与输入清单
 

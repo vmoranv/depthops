@@ -9,7 +9,7 @@
 | 范围 | 结果 | 证据 |
 | --- | --- | --- |
 | 四分类数据 | `artifacts/role-a-four/dataset.npz` 已构建，训练/验证/测试分别 2846/818/746 个窗口。类别支持分别为训练 `1725/93/1001/27`、验证 `508/21/276/13`、测试 `470/10/239/27`。按录像键隔离集合，来源为 OF-Syn、GMDCSA24 和 URFall。 | `artifacts/role-a-four/build.log`、`dataset.npz` |
-| CNN 正式模型 | 测试准确率 `0.6917`，宏 F1 `0.4533`。逐窗 ONNX 对照标签一致率 `1.0`，最大绝对误差 `1.53e-5`。默认权重已复制到 `models/pose_temporal_head.onnx`，清单记录 SHA-256。 | `artifacts/role-a-four/cnn/{run.json,metrics.json,pose.onnx}`、`spec/model-manifest.yaml` |
+| CNN 正式模型 | 测试准确率 `0.6917`，宏 F1 `0.4533`。逐窗 ONNX 对照标签一致率 `1.0`，最大绝对误差 `1.53e-5`。训练产物按 external artifact 注入 `models/pose_temporal_head.onnx`，干净检出只保留说明文件，清单记录 SHA-256。 | `artifacts/role-a-four/cnn/{run.json,metrics.json,pose.onnx}`、`spec/model-manifest.yaml` |
 | E1 消融 | MLP 测试宏 F1 `0.3509`，去位置 CNN `0.4352`。动作三分类加禁区规则的四分类原始测试宏 F1 `0.6458`，禁区样本 27 个，规则输出与模型输出分开保存。 | `artifacts/role-a-four/e1.json`、`scripts/ablate_pose.py` |
 | 弯腰与下蹲标注 | 项目规范将下蹲归入 bend。人工复核得到 21 段录像、25 个时间区间，包含 63 段 OmniFall 下蹲候选的核查结果。 | `artifacts/bend/verified.json`、`spec/annotations/bend.json` |
 | 禁区实验 | GMDCSA24 固定视角录像上独立人工标出左下多边形和进出时间，模型窗口再以踝点轨迹复核至少两秒停留。未标出的录像区域状态保持未知。 | `artifacts/role-a-four/zone.json`、`scripts/prepare_four.py` |
@@ -91,9 +91,9 @@ Evidence is under artifacts/role-a-next/weight-edit-batch-6.3a/ with summary.jso
 | 合成模型基准 smoke | 合成验证 | runs=10，P50 `0.0194 ms`，P95 `0.0214 ms`，provider `CPUExecutionProvider`，目标 50 ms，`PASS` | `artifacts/role-a-synthetic/benchmarks/pose-synthetic.json` |
 | `ruff check .` | 已完成 | `All checks passed!`，返回码 0 | 终端输出 |
 | `ruff format --check .` | 已完成 | `39 files already formatted`，返回码 0 | 终端输出 |
-| 真实数据训练、混淆矩阵、曲线、消融 | N/A | 缺真实授权视频/数据集和标签，`benchmarks/frozen_matrix.json` 对应项保持 `pending`、`measured=null` | 待补 `artifacts/<run_id>/metrics/`、`benchmarks/` |
-| 真实模型/GPU 推理与 30 分钟资源 | N/A | 缺真实模型权重/标定，Docker daemon 未运行、VLC 与 paho-mqtt 未安装 | 待补 `artifacts/<run_id>/benchmarks/`、`resources.csv`、任务管理器与 `nvidia-smi` 证据 |
-| VLC 与多协议联调、摄像头断开复现 | N/A | 未执行真实 10 分钟 RTSP 双读和真实 Broker 联调 | 待补 `artifacts/<run_id>/inputs/`、`tracelog/` |
+| 真实数据训练、混淆矩阵、曲线、消融 | 历史 N/A | 2026-12-29 记录中尚未完成，当前复核结果与冻结矩阵见上文 | 待补 `artifacts/<run_id>/metrics/`、`benchmarks/` |
+| 真实模型/GPU 推理与 30 分钟资源 | 历史 N/A | 2026-12-29 记录中尚未完成，当前复核结果与冻结矩阵见上文 | 待补 `artifacts/<run_id>/benchmarks/`、`resources.csv`、任务管理器与 `nvidia-smi` 证据 |
+| VLC 与多协议联调、摄像头断开复现 | 历史 N/A | 2026-12-29 记录中尚未完成，当前复核结果与冻结矩阵见上文 | 待补 `artifacts/<run_id>/inputs/`、`tracelog/` |
 
 测试环境：Python 3.13.7，Windows 11，git commit `4e51f5206cac5a9cb78f5578da744147137921c0`；测试清单 `tests/test_manifest.json` 包含既有 `unit-tracelog`（owner B、reviewer A）和 9 条 A 主责单元测试（owner A、reviewer B）。A 主责测试覆盖 `test_features.py`、`test_depth.py`、`test_state_machine.py`、`test_vision_io.py`、`test_dataset.py`、`test_training_pipeline.py`、`test_calibration.py`、`test_input_manifest.py`、`test_vision_runtime.py`。
 
@@ -121,11 +121,11 @@ python scripts/model_benchmark.py --model artifacts/role-a-synthetic/models/pose
 
 ## 5.3 曲线与混淆矩阵
 
-真实训练曲线、四类 precision/recall/F1、宏平均和混淆矩阵当前为 N/A：缺少真实授权数据集、标签索引和可训练样本，无法按人员/会话完成无泄漏拆分，也无法满足 AC-003。代码已具备输出能力：`history.json` 保存每轮训练/验证 loss 与 accuracy，`metrics.json` 保存验证/测试逐类指标和混淆矩阵；`benchmarks/frozen_matrix.json` 的 `M2-POSE-EXPORT` 仍为 `pending`、`measured=null`，目标为 4 类、opset 17、最大绝对误差 `≤1e-4`、标签一致率 `1.0`。待真实数据到位后按锁定种子执行训练，并在报告正文绘制 loss/accuracy 曲线和混淆矩阵，不能使用本节合成 smoke 数值替代。
+2026-12-29 历史记录中的真实训练曲线、四类 precision/recall/F1、宏平均和混淆矩阵为 N/A。当时缺少真实授权数据集，`M2-POSE-EXPORT` 尚未执行。当前复核结果已完成四分类训练、导出和逐窗对照，状态以本章开头的复核表和冻结矩阵为准。
 
 ## 5.4 基线与消融
 
-RPD E1–E5 与 `M6-ABLATION` 当前均为 N/A，尚未执行真实对照实验：
+2026-12-29 历史记录中的 RPD E1–E5 与 `M6-ABLATION` 均为 N/A，尚未执行真实对照实验：
 
 - E1：MLP 与 1D-CNN 对比已实现同一特征、拆分和训练预算的代码入口（`--model mlp|cnn`），但缺真实数据，无法给出各类支持数、宏 F1 和耗时差值。
 - E2：二维姿态/禁区规则对比并联近距、框尺度代理对比单目深度，待真实事件与深度分数记录。
@@ -133,7 +133,7 @@ RPD E1–E5 与 `M6-ABLATION` 当前均为 N/A，尚未执行真实对照实验�
 - E4：N=1 与 N=3、冷却 0 秒与 10 秒对比，待真实回放；状态机单元测试已覆盖 RPD 样例、冷却抑制和解除。
 - E5：CPU/GPU、两种分辨率、5/10 FPS 资源对比，待真实模型和目标机 GPU；当前无 GPU 证据。
 
-`benchmarks/frozen_matrix.json` 的 6 条 A 主责用例（`M1-RTSP-DUAL-READ`、`M2-POSE-EXPORT`、`M2-DEPTH-CALIB`、`M3-STATE-MACHINE`、`M6-RESOURCE-30MIN`、`M6-ABLATION`）全部保持 `pending`，`measured`、`denominator`、`provider` 为 `null`，`evidence_note` 均为“未执行，不能当已通过”。
+2026-12-29 历史快照中的 6 条 A 主责用例（`M1-RTSP-DUAL-READ`、`M2-POSE-EXPORT`、`M2-DEPTH-CALIB`、`M3-STATE-MACHINE`、`M6-RESOURCE-30MIN`、`M6-ABLATION`）全部保持 `pending`。当前冻结矩阵已记录 `M1-RTSP-DUAL-READ` 为 `FAIL`，其余五项为 `PASS`，其中 `M2-DEPTH-CALIB` 和 `M6-ABLATION` 需要现场复测。
 
 ## 5.5 VLC 与多协议联调、摄像头断开复现
 
