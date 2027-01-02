@@ -144,6 +144,31 @@ class DatasetTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             dataset.assign_splits(records, ratios=(1.0, 0.0))
 
+    def test_split_keeps_connected_recordings_together(self) -> None:
+        shared = [
+            make_record(participant_group=f"group{i}", recording_id="session")
+            for i in range(20)
+        ]
+        shared.extend(
+            [
+                make_record(participant_group="group1", recording_id="second"),
+                make_record(participant_group="other", recording_id="second"),
+            ]
+        )
+        result = dataset.assign_splits(shared)
+        self.assertEqual({row["split"] for row in result}, {"train"})
+        self.assertEqual(dataset.validate_index(result), [])
+
+    def test_small_split_uses_all_enabled_partitions(self) -> None:
+        records = [
+            make_record(participant_group=str(i), recording_id=str(i)) for i in range(3)
+        ]
+        self.assertEqual(
+            {r["split"] for r in dataset.assign_splits(records)}, set(dataset.SPLITS)
+        )
+        train = dataset.assign_splits(records, ratios=(1.0, 0.0, 0.0))
+        self.assertEqual({r["split"] for r in train}, {"train"})
+
     def test_authorized(self) -> None:
         today = date(2026, 12, 29)
         self.assertTrue(dataset.authorized(make_record(delete_by="2026-12-29"), today))

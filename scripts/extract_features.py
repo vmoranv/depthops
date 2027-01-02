@@ -26,6 +26,28 @@ from src.features import (  # noqa: E402
 from scripts.dataset import sha256_file  # noqa: E402
 
 
+def continuous_windows(
+    features: np.ndarray, indices: np.ndarray, window: int, stride: int
+) -> np.ndarray:
+    if window <= 0 or stride <= 0:
+        raise ValueError("window and stride must be positive")
+    if indices.shape != (len(features),) or indices.dtype.kind not in "iu":
+        raise ValueError("expected one integer frame index per feature")
+    if len(indices) and (indices[0] < 0 or np.any(indices[1:] <= indices[:-1])):
+        raise ValueError("frame indices must be nonnegative and strictly increasing")
+    if features.shape != (len(indices), FEATURE_DIM) or not np.isfinite(features).all():
+        raise ValueError(f"expected finite features with shape (N,{FEATURE_DIM})")
+    gaps = np.flatnonzero(np.diff(indices) != 1) + 1
+    batches = [
+        stack_windows(run, window=window, stride=stride)
+        for run in np.split(features, gaps)
+        if len(run) >= window
+    ]
+    if not batches:
+        return np.zeros((0, window, FEATURE_DIM), dtype=np.float32)
+    return np.concatenate(batches)
+
+
 def extract_windows(
     landmark_frames: list[Any],
     width: int,
@@ -46,13 +68,10 @@ def extract_windows(
             raise ValueError(f"expected {FEATURE_DIM} features, got {array.size}")
         features.append(array)
         frame_indices.append(index)
-    if features:
-        feature_array = np.stack(features).astype(np.float32)
-        windows = stack_windows(feature_array, window=window, stride=stride)
-        windows = np.asarray(windows, dtype=np.float32)
-    else:
-        feature_array = np.zeros((0, FEATURE_DIM), dtype=np.float32)
-        windows = np.zeros((0, window, FEATURE_DIM), dtype=np.float32)
+    feature_array = np.asarray(features, dtype=np.float32).reshape(-1, FEATURE_DIM)
+    windows = continuous_windows(
+        feature_array, np.asarray(frame_indices, dtype=np.int64), window, stride
+    )
     return {
         "features": feature_array,
         "windows": windows,
@@ -79,7 +98,7 @@ def extract_video(
         raise FileNotFoundError(f"pose model not found: {model_path}")
     if not video_path.is_file():
         raise FileNotFoundError(f"video not found: {video_path}")
-    if fps <= 0:
+    if not np.isfinite(fps) or fps <= 0:
         raise ValueError("fps must be positive")
 
     options = vision.PoseLandmarkerOptions(
@@ -92,12 +111,14 @@ def extract_video(
         capture.release()
         raise ValueError(f"cannot open video: {video_path}")
     source_fps = capture.get(cv2.CAP_PROP_FPS) or 0.0
-    if source_fps <= 0:
-        source_fps = 30.0
+    if not np.isfinite(source_fps) or source_fps <= 0 or source_fps < fps:
+        capture.release()
+        raise ValueError(f"invalid source FPS {source_fps} for requested FPS {fps}")
     width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
     step = source_fps / fps
     landmark_frames: list[Any] = []
+    sample_times: list[float] = []
     next_sample = 0.0
     frame_index = 0
     try:
@@ -107,6 +128,7 @@ def extract_video(
                 if not ok:
                     break
                 if frame_index + 1e-9 >= next_sample:
+                    sample_times.append(frame_index / source_fps)
                     next_sample += step
                     rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
                     image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
@@ -126,6 +148,12 @@ def extract_video(
 
     result = extract_windows(
         landmark_frames, width, height, stride=stride, window=window
+    )
+    valid = result["frame_indices"]
+    result["times_sec"] = np.asarray([sample_times[i] for i in valid], dtype=np.float64)
+    points = np.asarray([landmark_frames[i] for i in valid], dtype=np.float32)
+    result["landmarks_px"] = points.reshape(-1, 33, 3) * np.asarray(
+        [width, height, 1], dtype=np.float32
     )
     result.update(
         {
