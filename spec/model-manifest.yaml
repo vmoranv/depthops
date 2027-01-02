@@ -17,6 +17,7 @@ models:
     features_per_landmark: [x_centered_scaled, y_centered_scaled, visibility]
   pose_temporal_head:
     status: trained_mixed_dataset
+    distribution: external_artifact
     file: models/pose_temporal_head.onnx
     source: project_training
     revision: "cnn-seed42-balanced-50ep-patience8"
