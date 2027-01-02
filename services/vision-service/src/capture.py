@@ -102,6 +102,7 @@ class RtspSource:
         self,
         url: str,
         *,
+        input_mode: str = "camera",
         target_fps: float = 5.0,
         reconnect_delays: tuple[float, ...] = (1, 2, 4, 8),
         degraded_after: float = 2.0,
@@ -109,6 +110,7 @@ class RtspSource:
         sleep=time.sleep,
     ) -> None:
         self.url = url
+        self._use_media_timestamps = str(input_mode).strip().lower() == "file"
         self.target_fps = float(target_fps)
         self.reconnect_delays = tuple(float(d) for d in reconnect_delays) or (1.0,)
         self.degraded_after = float(degraded_after)
@@ -207,12 +209,18 @@ class RtspSource:
                     last_sample = sample
                     self._status = "ONLINE"
                     frame_id += 1
+                    pose_timestamp = (
+                        media_time
+                        if self._use_media_timestamps and media_time is not None
+                        else now
+                    )
                     yield {
                         "frame": frame,
                         "frame_id": frame_id,
                         "media_time": media_time,
                         "capture_utc": _utc_iso(),
                         "monotonic": now,
+                        "pose_timestamp": pose_timestamp,
                     }
             except cv2.error:
                 reason = "decode_error"

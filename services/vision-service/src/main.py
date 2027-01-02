@@ -182,7 +182,11 @@ def _start_pipeline(settings: dict[str, Any]) -> bool:
             model_version=settings["model_version"],
             calibration_version=calibration_version,
         )
-        source = RtspSource(settings["rtsp_url"], target_fps=settings["target_fps"])
+        source = RtspSource(
+            settings["rtsp_url"],
+            input_mode=settings["input_mode"],
+            target_fps=settings["target_fps"],
+        )
         runtime = VisionRuntime(pipeline, source.frames())
         runtime.start()
         with _state_lock:

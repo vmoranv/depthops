@@ -84,7 +84,34 @@ class CaptureTimestampTests(unittest.TestCase):
         detector.detect.return_value = None
         pipeline = VisionPipeline(pose_landmarker=detector)
         frame = np.ones((8, 8, 3), dtype=np.uint8)
-        pipeline.step({"frame": frame, "media_time": 0.125, "capture_monotonic": 100})
+        pipeline.step(
+            {
+                "frame": frame,
+                "media_time": 0.125,
+                "capture_monotonic": 100,
+                "monotonic": 100,
+                "pose_timestamp": 0.125,
+            }
+        )
+        self.assertEqual(detector.detect.call_args.args[1], 125)
+
+    def test_rtsp_timestamp_source_uses_media_time_for_file_mode(self) -> None:
+        detector = mock.Mock()
+        detector.detect.return_value = None
+        pipeline = VisionPipeline(pose_landmarker=detector)
+        capture = mock.Mock()
+        capture.get.return_value = 125
+        capture.read.return_value = (True, np.ones((8, 8, 3), dtype=np.uint8))
+        clock = mock.Mock(side_effect=[100.0, 100.1])
+        source = RtspSource("rtsp://test", input_mode="file", clock=clock)
+        with mock.patch("cv2.VideoCapture", return_value=capture):
+            frames = source.frames()
+            self.addCleanup(frames.close)
+            info = next(frames)
+        self.assertEqual(info["media_time"], 0.125)
+        self.assertEqual(info["monotonic"], 100.1)
+        self.assertEqual(info["pose_timestamp"], 0.125)
+        pipeline.step(info)
         self.assertEqual(detector.detect.call_args.args[1], 125)
 
 

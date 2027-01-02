@@ -596,10 +596,17 @@ class VisionPipeline:
         if self.pose_landmarker is None:
             detect_error = "pose_model_unavailable"
         else:
-            # Live RTSP timestamps can disappear or restart. Keep one clock for
-            # MediaPipe across reconnects, and use media time for file playback.
-            pose_time = frame_info.get("monotonic", media_time)
-            timestamp_ms = round((ts if pose_time is None else float(pose_time)) * 1000)
+            # RtspSource selects a MediaPipe clock from the configured input mode.
+            # Keep the legacy media-time fallback for callers that provide frames
+            # directly without the explicit pose timestamp field.
+            pose_time = frame_info.get("pose_timestamp")
+            if pose_time is None:
+                pose_time = (
+                    media_time
+                    if media_time is not None
+                    else frame_info.get("monotonic", ts)
+                )
+            timestamp_ms = round(float(pose_time) * 1000)
             try:
                 detection = self.pose_landmarker.detect(frame, timestamp_ms)
             except Exception as exc:
