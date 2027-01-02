@@ -23,8 +23,6 @@ _REQUIRED_DEPS = ("cv2", "numpy", "onnxruntime", "mediapipe")
 _REQUIRED_MODEL_KEYS = (
     "pose_landmarker_model",
     "pose_head_model",
-    "depth_model",
-    "calibration_path",
 )
 
 
@@ -45,6 +43,7 @@ def load_settings() -> dict[str, Any]:
         "pose_head_model": os.getenv(
             "POSE_HEAD_MODEL", "/models/pose_temporal_head.onnx"
         ),
+        "pose_head_mode": os.getenv("POSE_HEAD_MODE", "pose"),
         "depth_model": os.getenv(
             "DEPTH_MODEL", "/models/depth_anything_v2_vits_dynamic.onnx"
         ),
@@ -113,27 +112,52 @@ def _parse_polygon(raw: str) -> Any:
     return data if isinstance(data, list) else None
 
 
+def _load_depth(settings: dict[str, Any]):
+    from .inference import DepthEstimator
+
+    try:
+        calibration = load_calibration(settings["calibration_path"])
+    except FileNotFoundError:
+        return None, "calibration_missing"
+    except (OSError, ValueError, RecursionError) as exc:
+        return None, f"calibration_invalid: {exc}"
+    if calibration["device_id"] != settings["device_id"]:
+        return None, "calibration_device_mismatch"
+    try:
+        target_hw = tuple(calibration.get("target_hw", (252, 448)))
+        estimator = DepthEstimator(
+            settings["depth_model"], calibration, target_hw=target_hw
+        )
+    except Exception as exc:
+        return None, f"depth_model_unavailable: {exc}"
+    return estimator, None
+
+
 def _start_pipeline(settings: dict[str, Any]) -> bool:
     global _pipeline, _runtime, _source, _publisher
     global _ready, _mode, _model_loaded, _degraded_reason
 
-    from .inference import DepthEstimator, PoseClassifier, PoseLandmarker
+    from .inference import PoseClassifier, PoseLandmarker
 
     landmarker = None
     publisher = None
     source = None
     try:
-        calibration = load_calibration(settings["calibration_path"])
         landmarker = PoseLandmarker(settings["pose_landmarker_model"])
         classifier = PoseClassifier(
-            settings["pose_head_model"], model_version=settings["model_version"]
+            settings["pose_head_model"],
+            model_version=settings["model_version"],
+            head_mode=settings["pose_head_mode"],
         )
-        depth_estimator = DepthEstimator(settings["depth_model"], calibration)
+        depth_estimator, depth_error = _load_depth(settings)
+        calibration_version = (
+            depth_estimator.calibration_version if depth_estimator else None
+        )
         config_cache = ConfigCache(poll_interval=2.0, stale_after=6.0)
         state_machine = AlarmStateMachine(
             VisionConfig(is_armed=True, enter_thresh=0.78, exit_thresh=0.68),
             pose_threshold=settings["pose_threshold"],
-            calibration_version=str(calibration.get("version")),
+            calibration_version=calibration_version,
         )
         publisher = MqttPublisher(
             settings["mqtt_host"],
@@ -156,9 +180,13 @@ def _start_pipeline(settings: dict[str, Any]) -> bool:
             config_url=settings["config_url"],
             publisher=publisher,
             model_version=settings["model_version"],
-            calibration_version=str(calibration.get("version")),
+            calibration_version=calibration_version,
         )
-        source = RtspSource(settings["rtsp_url"], target_fps=settings["target_fps"])
+        source = RtspSource(
+            settings["rtsp_url"],
+            input_mode=settings["input_mode"],
+            target_fps=settings["target_fps"],
+        )
         runtime = VisionRuntime(pipeline, source.frames())
         runtime.start()
         with _state_lock:
@@ -169,7 +197,7 @@ def _start_pipeline(settings: dict[str, Any]) -> bool:
             _ready = True
             _mode = "inference"
             _model_loaded = True
-            _degraded_reason = None
+            _degraded_reason = depth_error
         return True
     except Exception as exc:
         if publisher is not None:
@@ -193,10 +221,12 @@ def _stop_pipeline() -> None:
         _source = None
         _publisher = None
         _pipeline = None
+    if source is not None:
+        # Release VideoCapture before joining the runtime.  A blocked RTSP
+        # read cannot observe the stop event until the capture is closed.
+        source.stop()
     if runtime is not None:
         runtime.stop()
-    if source is not None:
-        source.close()
     if publisher is not None:
         publisher.stop()
     if pipeline is not None and pipeline.pose_landmarker is not None:
@@ -222,7 +252,16 @@ def _stats() -> dict[str, Any]:
             "mode": mode,
             "model_loaded": model_loaded,
             "provider": pipeline.provider,
-            "degraded_reason": pipeline.degraded_reason or degraded,
+            "pose_provider": pipeline.classifier.provider,
+            "depth_provider": getattr(pipeline.depth_estimator, "provider", None),
+            "degraded_reason": ", ".join(
+                filter(None, (pipeline.degraded_reason, degraded))
+            )
+            or None,
+            "pending_events": pipeline.pending_events,
+            "dropped_events": pipeline.dropped_events,
+            "publish_failures": pipeline.publish_failures,
+            "last_publish_error": pipeline.last_publish_error,
             "actual_fps": round(pipeline.actual_fps, 2),
             "processed_frames": pipeline.processed_frames,
             "last_latency_ms": (
@@ -241,6 +280,12 @@ def _stats() -> dict[str, Any]:
         "mode": mode,
         "model_loaded": model_loaded,
         "provider": None,
+        "pose_provider": None,
+        "depth_provider": None,
+        "pending_events": 0,
+        "dropped_events": 0,
+        "publish_failures": 0,
+        "last_publish_error": None,
         "degraded_reason": degraded,
         "actual_fps": 0.0,
         "processed_frames": 0,

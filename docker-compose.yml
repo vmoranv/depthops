@@ -101,6 +101,7 @@ services:
       SNAPSHOT_ROOT: ${SNAPSHOT_ROOT:-/data/snapshots}
       POSE_LANDMARKER_MODEL: ${POSE_LANDMARKER_MODEL:-/models/pose_landmarker_lite.task}
       POSE_HEAD_MODEL: ${POSE_HEAD_MODEL:-/models/pose_temporal_head.onnx}
+      POSE_HEAD_MODE: ${POSE_HEAD_MODE:-pose}
       DEPTH_MODEL: ${DEPTH_MODEL:-/models/depth_anything_v2_vits_dynamic.onnx}
       CALIBRATION_PATH: ${CALIBRATION_PATH:-/models/calibration.json}
       POSE_THRESHOLD: ${POSE_THRESHOLD:-0.70}

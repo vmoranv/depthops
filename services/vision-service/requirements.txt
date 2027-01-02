@@ -1,7 +1,2 @@
-fastapi==0.170.2
-uvicorn[standard]==0.36.1
-paho-mqtt==2.2.0
-numpy==2.6.0
+-r requirements-common.txt
 onnxruntime==1.32.0
-opencv-python-headless==5.1.0.95
-mediapipe==0.10.35

@@ -141,7 +141,7 @@ class AlarmStateMachine:
         version_changed = config.config_version != self._config.config_version
         self._config = config
         if version_changed:
-            self._clear_state()
+            self.reset()
         return version_changed
 
     def reset_tracking(self) -> None:
@@ -152,12 +152,8 @@ class AlarmStateMachine:
         self.safe_count = 0
         self.near_state = False
 
-    def _clear_state(self) -> None:
-        self.fall_count = 0
-        self.intrusion_count = 0
-        self.near_count = 0
-        self.safe_count = 0
-        self.near_state = False
+    def reset(self) -> None:
+        self.reset_tracking()
         self.active_alarm = None
         self.last_trigger_ts = None
         self.last_trigger_level = None
@@ -199,6 +195,7 @@ class AlarmStateMachine:
             "event_id": str(uuid.uuid4()),
             "transition_reason": transition_reason,
             "consecutive_count": int(self._consecutive_count(level_for_count)),
+            "counts": self.counts,
             "cooldown_remaining": float(self._cooldown_remaining(timestamp)),
             "config_version": self._config.config_version,
             "calibration_version": self.calibration_version,
@@ -236,7 +233,7 @@ class AlarmStateMachine:
         valid_depth = float(depth_score) if depth_valid else None
 
         if not cfg.is_armed or not config_fresh:
-            self._clear_state()
+            self.reset()
             reason = "disarmed" if not cfg.is_armed else "config_stale"
             return self._output(
                 pose_label=eff_label,
@@ -272,6 +269,7 @@ class AlarmStateMachine:
         if self.active_alarm is not None:
             active_level = self.active_alarm["level"]
             if active_level == "WARN" and high:
+                previous_event_id = self.active_alarm["event_id"]
                 new_causes = set(self.active_alarm["causes"])
                 if self.fall_count >= n:
                     new_causes.add("fall")
@@ -295,6 +293,7 @@ class AlarmStateMachine:
                     timestamp=ts,
                 )
                 out["event_id"] = self.active_alarm["event_id"]
+                out["previous_event_id"] = previous_event_id
                 return out
 
             causes = self.active_alarm["causes"]

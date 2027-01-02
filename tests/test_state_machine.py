@@ -114,6 +114,7 @@ class StateMachineTests(unittest.TestCase):
         self.assertEqual(high["alarm_level"], "HIGH")
         self.assertEqual(high["transition_reason"], "upgraded_to_high")
         self.assertNotEqual(high["event_id"], warn_event_id)
+        self.assertEqual(high["previous_event_id"], warn_event_id)
         self.assertEqual(high["consecutive_count"], 3)
         self.assertEqual(machine.active_alarm["level"], "HIGH")
         self.assertEqual(machine.active_alarm["event_id"], high["event_id"])

@@ -1,5 +1,9 @@
 services:
   vision-service:
+    image: ${COMPOSE_PROJECT_NAME:-depthops}-vision-service-gpu
+    build:
+      args:
+        VISION_REQUIREMENTS: requirements-gpu.txt
     deploy:
       resources:
         reservations:

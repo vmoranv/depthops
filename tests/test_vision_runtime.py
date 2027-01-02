@@ -5,8 +5,10 @@ import importlib
 import os
 import sys
 import tempfile
+import threading
 import unittest
 import uuid
+from collections import deque
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
@@ -19,6 +21,7 @@ sys.path.insert(0, str(ROOT / "services" / "vision-service"))
 from fastapi.testclient import TestClient  # noqa: E402
 from src.capture import (  # noqa: E402
     ReconnectBackoff,
+    RtspSource,
     SampleClock,
     frame_digest,
     is_invalid_frame,
@@ -363,11 +366,16 @@ class PipelineBehaviorTests(ContractAssertions):
         self.assertEqual(expired["alarm_level"], "NONE")
         self.assertIsNone(pipeline.state_machine.active_alarm)
         self.assertIn("config_stale", pipeline.degraded_reason)
+        self.assertFalse(pipeline.feature_window)
         for _ in range(3):
             clock.advance(0.1)
             out = pipeline.step(make_info(clock))
             self.assertEqual(out["alarm_level"], "NONE")
             self.assertEqual(out["transition_reason"], "config_stale")
+        pipeline.config_cache.adopt(payload(1), clock.now)
+        restarted = pipeline.step(make_info(clock))
+        self.assertEqual(restarted["quality_reason"], "window_warmup")
+        self.assertEqual(len(pipeline.feature_window), 1)
 
         clock = FakeClock(0.0)
         current = {"payload": payload(1)}
@@ -400,6 +408,41 @@ class PipelineBehaviorTests(ContractAssertions):
         self.assertEqual(pipeline.state_machine.fall_count, 0)
         self.assertEqual(len(pipeline.feature_window), 1)
         self.assertEqual(pipeline.state_machine.active_alarm, None)
+
+    def test_same_version_refresh_after_expiry_clears_active_alarm(self) -> None:
+        clock = FakeClock()
+        pipeline = build_pipeline(
+            clock, config_fetcher=lambda: payload(), depth=FakeDepth(0.9)
+        )
+        for _ in range(3):
+            pipeline.step(make_info(clock))
+        self.assertIsNotNone(pipeline.state_machine.active_alarm)
+        clock.advance(7)
+        event = pipeline.step(make_info(clock))
+        self.assertIsNone(pipeline.state_machine.active_alarm)
+        self.assertEqual(len(pipeline.feature_window), 1)
+        self.assertEqual(event["counts"]["near"], 1)
+        self.assertEqual(event["cooldown_remaining"], 0)
+
+    def test_three_action_head_reuses_dwell_and_preserves_fall_and_unknown(self):
+        clock = FakeClock()
+        classifier = FakeClassifier("bend", 0.9)
+        classifier.actions_only = True
+        polygon = [[0, 0], [1, 0], [1, 1], [0, 1]]
+        pipeline = build_pipeline(clock, classifier=classifier, region_polygon=polygon)
+        for _ in range(16):
+            event = pipeline.step(make_info(clock))
+            clock.advance(0.1)
+        self.assertEqual(event["pose_label"], "bend")
+        clock.now = 2.0
+        self.assertEqual(pipeline.step(make_info(clock))["pose_label"], "intrusion")
+        classifier.label = "fall"
+        clock.advance(0.2)
+        self.assertEqual(pipeline.step(make_info(clock))["pose_label"], "fall")
+        classifier.label = "normal"
+        classifier.conf = 0.5
+        clock.advance(0.2)
+        self.assertEqual(pipeline.step(make_info(clock))["pose_label"], "unknown")
 
     def test_intrusion_requires_two_second_region_dwell(self) -> None:
         clock = FakeClock(0.0)
@@ -549,8 +592,113 @@ class PipelineBehaviorTests(ContractAssertions):
         self.assertGreaterEqual(heartbeat["latency_ms"], 0.0)
         self.assertGreaterEqual(heartbeat["uptime_sec"], 0.0)
 
+    def test_metrics_snapshot_is_safe_during_frame_updates(self) -> None:
+        class BlockingDeque(deque):
+            entered = threading.Event()
+            release = threading.Event()
+
+            def __iter__(self):
+                iterator = super().__iter__()
+                for index in range(len(self)):
+                    value = next(iterator)
+                    if index == 0:
+                        self.entered.set()
+                        self.release.wait(timeout=2.0)
+                    yield value
+
+        clock = FakeClock()
+        pipeline = build_pipeline(clock)
+        samples = BlockingDeque([1.0, 2.0, 3.0], maxlen=100)
+        pipeline._latencies_ms = samples
+        errors: list[BaseException] = []
+
+        def read_percentile() -> None:
+            try:
+                _ = pipeline.p95_latency_ms
+            except BaseException as exc:  # pragma: no cover - assertion below
+                errors.append(exc)
+
+        reader = threading.Thread(target=read_percentile)
+        reader.start()
+        self.assertTrue(samples.entered.wait(timeout=2.0))
+        writer = threading.Thread(
+            target=pipeline._record_metrics, args=(clock.now, 0.0)
+        )
+        writer.start()
+        samples.release.set()
+        reader.join(timeout=2.0)
+        writer.join(timeout=2.0)
+        self.assertFalse(reader.is_alive())
+        self.assertFalse(writer.is_alive())
+        self.assertEqual(errors, [])
+
 
 class PublisherTests(ContractAssertions):
+    def test_replay_preserves_identity_and_discards_old_versions(self) -> None:
+        clock = FakeClock()
+        publisher = FakePublisher()
+        config = payload(1, consecutive_frames=1)
+        pipeline = build_pipeline(
+            clock,
+            publisher=publisher,
+            depth=FakeDepth(0.9),
+            config_fetcher=lambda: config,
+        )
+        with (
+            mock.patch.object(publisher, "publish_event", return_value=False),
+            self.assertLogs("src.pipeline"),
+        ):
+            alarm = pipeline.step(make_info(clock, frame_id=42))
+        self.assertEqual(alarm["alarm_level"], "WARN")
+        self.assertEqual(pipeline.pending_events, 1)
+        self.assertEqual(pipeline.publish_failures, 1)
+        self.assertEqual(pipeline.last_publish_error, "mqtt_publish_failed")
+        clock.advance(2)
+        pipeline.step(make_info(clock))
+        self.assertEqual(pipeline.pending_events, 0)
+        self.assertEqual(publisher.events[0]["event_id"], alarm["event_id"])
+        self.assertEqual(publisher.events[0]["frame_id"], 42)
+        self.assertEqual(publisher.events[0]["run_id"], alarm["run_id"])
+
+        with self.assertLogs("src.pipeline"):
+            with mock.patch.object(
+                publisher, "publish_event", side_effect=OSError("offline")
+            ):
+                old = pipeline.step(make_info(clock))
+            config.update(payload(2, is_armed=0))
+            clock.advance(2)
+            pipeline.step(make_info(clock))
+        self.assertEqual(pipeline.pending_events, 0)
+        self.assertEqual(pipeline.dropped_events, 1)
+        self.assertNotIn(old["event_id"], {e["event_id"] for e in publisher.events})
+        self.assertFalse(pipeline.feature_window)
+
+    def test_queue_evicts_observations_before_alarms(self) -> None:
+        clock = FakeClock()
+        publisher = FakePublisher()
+        pipeline = build_pipeline(clock, publisher=publisher, depth=FakeDepth(0.9))
+        with (
+            mock.patch.object(publisher, "publish_event", return_value=False),
+            self.assertLogs("src.pipeline"),
+        ):
+            events = [
+                pipeline.step(make_info(clock, frame_id=index)) for index in range(104)
+            ]
+        self.assertEqual(pipeline.pending_events, 100)
+        self.assertEqual(pipeline.dropped_events, 4)
+        pipeline.step(make_info(clock))
+        self.assertEqual(publisher.events[0]["event_id"], events[2]["event_id"])
+        self.assertEqual(publisher.events[0]["alarm_level"], "WARN")
+        self.assertEqual(publisher.events[1]["frame_id"], 5)
+
+    def test_mqtt_nonzero_result_code_means_failure(self) -> None:
+        publisher = MqttPublisher("localhost", 1883, "guard", "cam01")
+        publisher._client = mock.Mock()
+        publisher._client.publish.return_value.rc = 4
+        publisher._connected = True
+        self.assertFalse(publisher.publish_event({"event_id": "x"}))
+        self.assertIn("rc=4", publisher.last_error)
+
     def test_publisher_topics_payload_and_offline_safety(self) -> None:
         publisher = MqttPublisher("localhost", 1883, "guard", "cam01", qos=1)
         self.assertEqual(publisher.event_topic, "guard/cam01/event")
@@ -606,6 +754,106 @@ class PublisherTests(ContractAssertions):
 
 
 class CaptureAndInferenceTests(unittest.TestCase):
+    def test_pose_head_output_requires_matching_mode(self):
+        session = mock.Mock()
+        session.get_inputs.return_value = [mock.Mock(shape=[1, 102, 16])]
+        with mock.patch("src.inference._create_session", return_value=(session, "CPU")):
+            for count in (2, 3):
+                session.get_outputs.return_value = [mock.Mock(shape=[1, count])]
+                with self.assertRaisesRegex(ValueError, "pose requires"):
+                    PoseClassifier(__file__)
+            classifier = PoseClassifier(__file__, head_mode="actions_rule")
+            self.assertTrue(classifier.actions_only)
+            session.get_outputs.return_value = [mock.Mock(shape=[1, 4])]
+            self.assertFalse(PoseClassifier(__file__).actions_only)
+
+    def test_source_freeze_and_reconnect_reset_pipeline(self) -> None:
+        clock = FakeClock()
+        delays = []
+        source = RtspSource("rtsp://test", clock=clock, sleep=delays.append)
+        frame = make_frame()
+        capture = mock.Mock()
+        samples = iter(
+            [
+                (0, True),
+                (200, True),
+                (200, True),
+                (200, True),
+                (200, True),
+                (200, False),
+                (200, True),
+            ]
+        )
+
+        def read():
+            position, ok = next(samples)
+            clock.advance(1.0)
+            capture.get.return_value = position
+            return ok, frame
+
+        capture.read.side_effect = read
+        pipeline = build_pipeline(
+            clock, depth=FakeDepth(0.9), config_fetcher=lambda: payload()
+        )
+        with mock.patch("cv2.VideoCapture", return_value=capture):
+            frames = source.frames()
+            first = next(frames)
+            pipeline.step(first)
+            second = next(frames)
+            pipeline.step(second)
+            self.assertEqual(pipeline.state_machine.near_count, 2)
+            frozen = next(frames)
+            self.assertEqual(frozen["reason"], "stream_frozen")
+            self.assertEqual(source.status, "DEGRADED")
+            pipeline.step(frozen)
+            self.assertFalse(pipeline.feature_window)
+            resumed = pipeline.step(next(frames))
+            self.assertEqual(resumed["alarm_level"], "NONE")
+            self.assertEqual(pipeline.state_machine.near_count, 1)
+            self.assertEqual(next(frames)["reason"], "stream_lost")
+            self.assertEqual(next(frames)["frame_id"], 4)
+            self.assertEqual(delays, [1.0, 1.0])
+            frames.close()
+
+    def test_source_open_failures_use_exponential_reconnect_backoff(self) -> None:
+        delays = []
+        source = RtspSource(
+            "rtsp://test",
+            reconnect_delays=(1.0, 2.0, 4.0),
+            sleep=delays.append,
+        )
+        failed_capture = mock.Mock()
+        failed_capture.isOpened.return_value = False
+        with mock.patch(
+            "cv2.VideoCapture",
+            side_effect=[failed_capture, failed_capture, RuntimeError("stop")],
+        ):
+            frames = source.frames()
+            with self.assertRaisesRegex(RuntimeError, "stop"):
+                next(frames)
+            frames.close()
+        self.assertEqual(delays, [1.0, 2.0])
+
+    def test_source_stop_interrupts_reconnect_wait(self) -> None:
+        source = RtspSource("rtsp://test", reconnect_delays=(8.0,))
+        failed_capture = mock.Mock()
+        failed_capture.isOpened.return_value = False
+        opened = threading.Event()
+
+        def capture_factory(*args, **kwargs):
+            opened.set()
+            return failed_capture
+
+        with mock.patch("cv2.VideoCapture", side_effect=capture_factory):
+            frames = source.frames()
+            worker = threading.Thread(target=lambda: list(frames), daemon=True)
+            worker.start()
+            self.assertTrue(opened.wait(timeout=1.0))
+            source.stop()
+            worker.join(timeout=1.0)
+            frames.close()
+        self.assertFalse(worker.is_alive())
+
     def test_reconnect_backoff_sequence(self) -> None:
         backoff = ReconnectBackoff()
         self.assertEqual(

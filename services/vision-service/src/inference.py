@@ -1,12 +1,19 @@
 from __future__ import annotations
 
+import logging
+import threading
+import weakref
+from concurrent.futures import Future
 from pathlib import Path
+from queue import SimpleQueue
 from typing import Any
 
 import numpy as np
 
 from .depth import (
+    DEPTH_QUANTILES,
     depth_score,
+    model_sha256,
     preprocess_depth,
     restore_depth_map,
     roi_score,
@@ -14,6 +21,7 @@ from .depth import (
 )
 
 CLASS_NAMES = ("normal", "bend", "fall", "intrusion")
+logger = logging.getLogger(__name__)
 
 
 def _require_file(model_path: str | Path, label: str) -> Path:
@@ -28,16 +36,29 @@ def _create_session(model_path: Path):
 
     available = set(ort.get_available_providers())
     if "CUDAExecutionProvider" in available:
+        if hasattr(ort, "preload_dlls"):
+            try:
+                ort.preload_dlls()
+            except Exception:
+                logger.warning("Could not preload CUDA libraries", exc_info=True)
         try:
             session = ort.InferenceSession(
                 str(model_path),
-                providers=["CUDAExecutionProvider", "CPUExecutionProvider"],
+                providers=[
+                    ("CUDAExecutionProvider", {"cudnn_conv_algo_search": "HEURISTIC"}),
+                    "CPUExecutionProvider",
+                ],
             )
             providers = session.get_providers()
             if providers and providers[0] == "CUDAExecutionProvider":
                 return session, providers[0]
+            logger.warning(
+                "CUDA provider unavailable for %s: %s", model_path, providers
+            )
         except Exception:
-            pass
+            logger.warning(
+                "CUDA session failed for %s, using CPU", model_path, exc_info=True
+            )
     session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
     providers = session.get_providers()
     return session, providers[0] if providers else "CPUExecutionProvider"
@@ -129,13 +150,28 @@ class PoseLandmarker:
 
 class PoseClassifier:
     def __init__(
-        self, model_path: str | Path, *, model_version: str | None = None
+        self,
+        model_path: str | Path,
+        *,
+        model_version: str | None = None,
+        head_mode: str = "pose",
     ) -> None:
+        if head_mode not in ("pose", "actions_rule"):
+            raise ValueError(f"unsupported pose head mode: {head_mode}")
+        self.actions_only = head_mode == "actions_rule"
         path = _require_file(model_path, "pose classifier model")
         self.model_path = path
         self.model_version = model_version or path.stem
         self._session, self.provider = _create_session(path)
-        self._input_name = self._session.get_inputs()[0].name
+        model_input = self._session.get_inputs()[0]
+        model_output = self._session.get_outputs()[0]
+        count = 3 if self.actions_only else len(CLASS_NAMES)
+        if model_input.shape != [1, 102, 16] or model_output.shape != [1, count]:
+            raise ValueError(
+                f"{head_mode} requires [1, 102, 16] -> [1, {count}], "
+                f"got {model_input.shape} -> {model_output.shape}"
+            )
+        self._input_name = model_input.name
 
     def predict(self, window: np.ndarray) -> dict[str, Any]:
         arr = np.asarray(window, dtype=np.float32)
@@ -172,11 +208,17 @@ class DepthEstimator:
         *,
         target_hw: tuple[int, int] = (252, 448),
         model_version: str | None = None,
+        timeout_sec: float = 0.5,
     ) -> None:
         path = _require_file(model_path, "depth model")
         self.model_path = path
         self.model_version = model_version or path.stem
         self.target_hw = target_hw
+        if not np.isfinite(timeout_sec) or timeout_sec <= 0:
+            raise ValueError("depth timeout must be positive and finite")
+        self.timeout_sec = timeout_sec
+        self._running = threading.Lock()
+        self.last_error: str | None = None
         self._session, self.provider = _create_session(path)
         self._input_name = self._session.get_inputs()[0].name
         self.calibration: dict[str, Any] | None = None
@@ -186,8 +228,24 @@ class DepthEstimator:
         else:
             try:
                 self.calibration = validate_calibration(calibration)
-            except Exception:
+            except ValueError:
                 self._calibration_error = "calibration_invalid"
+        if self.calibration is not None:
+            expected_hash = self.calibration.get("model_sha256")
+            if expected_hash and model_sha256(path) != expected_hash:
+                raise ValueError("calibration model mismatch")
+            if tuple(self.calibration.get("target_hw", target_hw)) != target_hw:
+                raise ValueError("calibration target_hw mismatch")
+            # ORT CUDA retains per-thread resources. Keep one thread per session.
+            self._requests = SimpleQueue()
+            worker = threading.Thread(
+                target=self._infer,
+                args=(self._requests, self._running, self._session, self._input_name),
+                name="depth-inference",
+                daemon=True,
+            )
+            worker.start()
+            weakref.finalize(self, self._requests.put, None)
 
     @property
     def calibration_version(self) -> str | None:
@@ -198,6 +256,20 @@ class DepthEstimator:
     @staticmethod
     def _empty(reason: str) -> dict[str, Any]:
         return {"depth_score": None, "raw_score": None, "reason": reason}
+
+    @staticmethod
+    def _infer(requests, running, session, input_name):
+        while (request := requests.get()) is not None:
+            tensor, result = request
+            try:
+                outputs = session.run(None, {input_name: tensor})
+            except Exception as exc:
+                result.set_exception(exc)
+            else:
+                result.set_result(outputs)
+            finally:
+                running.release()
+                del tensor, result, request
 
     def predict(self, image_rgb: np.ndarray, bbox: Any) -> dict[str, Any]:
         if bbox is None:
@@ -217,19 +289,33 @@ class DepthEstimator:
             return self._empty(self._calibration_error or "calibration_missing")
         try:
             tensor, transform = preprocess_depth(image_rgb, target_hw=self.target_hw)
-            outputs = self._session.run(None, {self._input_name: tensor})
+            # Never enqueue more work behind a stalled model or reuse a late frame.
+            result = Future()
+            if not self._running.acquire(blocking=False):
+                self.last_error = "depth_timeout"
+                return self._empty(self.last_error)
+            self._requests.put((tensor, result))
+            outputs = result.result(timeout=self.timeout_sec)
+            self.last_error = None
             depth = np.asarray(outputs[0], dtype=np.float32)
             while depth.ndim > 2:
                 depth = depth[0]
             depth_map = restore_depth_map(depth, transform)
-            raw = roi_score(depth_map, tuple(coords))
+            quantile = DEPTH_QUANTILES[self.calibration["aggregation"]]
+            raw = roi_score(depth_map, tuple(coords), quantile=quantile)
             if raw is None:
                 return self._empty("insufficient_depth_pixels")
-            score = depth_score(raw, self.calibration["anchors"])
+            directed = (
+                -raw if self.calibration.get("direction") == "decreasing" else raw
+            )
+            score = depth_score(directed, self.calibration["anchors"])
             return {
                 "depth_score": float(score),
                 "raw_score": float(raw),
                 "reason": None,
             }
+        except TimeoutError:
+            self.last_error = "depth_timeout"
         except Exception as exc:
-            return self._empty(f"depth_error: {exc}")
+            self.last_error = f"depth_error: {exc}"
+        return self._empty(self.last_error)

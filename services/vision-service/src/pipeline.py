@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import logging
 import math
+import os
 import threading
 import time
+import uuid
 from collections import deque
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
@@ -20,6 +23,8 @@ from .state_machine import AlarmStateMachine, VisionConfig
 
 _VALID_LABELS = frozenset({"normal", "bend", "fall", "intrusion"})
 _ALARM_LEVELS = frozenset({"WARN", "HIGH"})
+_PENDING_LIMIT = 100
+logger = logging.getLogger(__name__)
 
 
 def _iso_utc(value: Any = None) -> str:
@@ -107,6 +112,7 @@ class VisionPipeline:
         window_size: int = WINDOW_SIZE,
     ) -> None:
         self.device_id = device_id
+        self.run_id = os.getenv("RUN_ID") or str(uuid.uuid4())
         self.target_fps = float(target_fps)
         self.pose_threshold = float(pose_threshold)
         self.snapshot_root = Path(snapshot_root) if snapshot_root is not None else None
@@ -156,7 +162,9 @@ class VisionPipeline:
         self._last_poll: float | None = None
         self._applied_config: VisionConfig | None = None
         self._start_monotonic = float(clock())
+        self._heartbeat_lock = threading.Lock()
         self._last_heartbeat: float | None = None
+        self._metrics_lock = threading.Lock()
         self._latencies_ms: deque[float] = deque(maxlen=100)
         self._frame_times: deque[float] = deque(maxlen=30)
         self._input_ok = False
@@ -166,7 +174,15 @@ class VisionPipeline:
         self.last_quality_reason: str | None = None
         self.last_raw_score: float | None = None
         self.last_publish_error: str | None = None
+        self._pending: deque[dict[str, Any]] = deque()
+        self._retry_after_refresh = False
+        self.dropped_events = 0
+        self.publish_failures = 0
         self.last_runtime_error: str | None = None
+
+    @property
+    def pending_events(self) -> int:
+        return len(self._pending)
 
     @property
     def feature_window(self) -> deque[np.ndarray]:
@@ -194,36 +210,50 @@ class VisionPipeline:
 
     @property
     def actual_fps(self) -> float:
-        times = self._frame_times
-        if len(times) < 2:
-            return 0.0
-        span = times[-1] - times[0]
+        with self._metrics_lock:
+            if len(self._frame_times) < 2:
+                return 0.0
+            span = self._frame_times[-1] - self._frame_times[0]
+            count = len(self._frame_times)
         if span <= 0:
             return 0.0
-        return float((len(times) - 1) / span)
+        return float((count - 1) / span)
 
     @property
     def last_latency_ms(self) -> float | None:
-        return self._latencies_ms[-1] if self._latencies_ms else None
+        with self._metrics_lock:
+            return self._latencies_ms[-1] if self._latencies_ms else None
 
     @property
     def p50_latency_ms(self) -> float | None:
-        if not self._latencies_ms:
-            return None
-        return round(float(np.percentile(list(self._latencies_ms), 50)), 2)
+        with self._metrics_lock:
+            if not self._latencies_ms:
+                return None
+            values = list(self._latencies_ms)
+        return round(float(np.percentile(values, 50)), 2)
 
     @property
     def p95_latency_ms(self) -> float | None:
-        if not self._latencies_ms:
-            return None
-        return round(float(np.percentile(list(self._latencies_ms), 95)), 2)
+        with self._metrics_lock:
+            if not self._latencies_ms:
+                return None
+            values = list(self._latencies_ms)
+        return round(float(np.percentile(values, 95)), 2)
 
     def _degraded_reasons(self, now: float, config_fresh: bool) -> list[str]:
         reasons: list[str] = []
         if self.pose_landmarker is None or self.classifier is None:
             reasons.append("models_missing")
+        if self.depth_estimator is None:
+            reasons.append("depth_unavailable")
+        elif error := getattr(self.depth_estimator, "last_error", None):
+            reasons.append(str(error))
+        if self._pending:
+            reasons.append("mqtt_pending")
         if not self._input_ok:
             reasons.append(self._input_reason or "no_input")
+        elif self._frame_times and now - self._frame_times[-1] >= 2.0:
+            reasons.append("input_timeout")
         if not config_fresh:
             reasons.append("config_stale")
         return reasons
@@ -267,6 +297,10 @@ class VisionPipeline:
         cache = self.config_cache
         if cache is None:
             return True
+        # A long input gap can hide expiry until a same-version poll succeeds.
+        if cache.last_ok is not None and not cache.is_fresh(now):
+            self._clear_tracking()
+            self.state_machine.reset()
         should_poll = (
             self._last_poll is None or (now - self._last_poll) >= cache.poll_interval
         )
@@ -282,6 +316,7 @@ class VisionPipeline:
                 )
             if config is not None:
                 self._apply_cache_config(config)
+                self._retry_after_refresh = False
         config = cache.config
         if config is not None and config != self._applied_config:
             self._apply_cache_config(config)
@@ -326,11 +361,16 @@ class VisionPipeline:
         self,
         event: dict[str, Any],
         *,
-        frame: np.ndarray | None,
-        capture_utc: Any,
+        frame_info: dict[str, Any],
         quality_reason: str | None,
     ) -> dict[str, Any]:
         enriched = dict(event)
+        enriched["run_id"] = self.run_id
+        enriched["frame_id"] = frame_info.get("frame_id")
+        enriched["media_time"] = frame_info.get("media_time")
+        enriched["config_version"] = self.config_version
+        enriched["inference_at"] = _iso_utc(self._utcnow())
+        capture_utc = frame_info.get("capture_utc")
         enriched["device_id"] = self.device_id
         enriched["timestamp"] = (
             _iso_utc(capture_utc)
@@ -343,19 +383,78 @@ class VisionPipeline:
         enriched["quality_reason"] = quality_reason
         enriched.setdefault("snapshot_path", None)
         enriched.setdefault("failure_reason", None)
+        frame = frame_info.get("frame")
         if enriched["alarm_level"] in _ALARM_LEVELS and frame is not None:
             key, failure = self._write_snapshot(frame, str(enriched["event_id"]))
             enriched["snapshot_path"] = key
             enriched["failure_reason"] = failure
         return enriched
 
+    def _drop_event(self, event: dict[str, Any], reason: str) -> None:
+        self.dropped_events += 1
+        logger.warning(
+            "vision_event_dropped reason=%s run_id=%s device_id=%s frame_id=%s event_id=%s",
+            reason,
+            self.run_id,
+            self.device_id,
+            event["frame_id"],
+            event["event_id"],
+        )
+
+    def _try_publish(self, event: dict[str, Any]) -> bool:
+        event["publish_at"] = _iso_utc(self._utcnow())
+        try:
+            if self.publisher.publish_event(event):
+                return True
+            self.last_publish_error = (
+                getattr(self.publisher, "last_error", None) or "mqtt_publish_failed"
+            )
+        except Exception as exc:
+            self.last_publish_error = str(exc)
+        self.publish_failures += 1
+        self._retry_after_refresh = self.config_cache is not None and (
+            self.config_fetcher is not None or self.config_url is not None
+        )
+        logger.warning(
+            "vision_publish_failed run_id=%s device_id=%s frame_id=%s event_id=%s reason=%s",
+            self.run_id,
+            self.device_id,
+            event["frame_id"],
+            event["event_id"],
+            self.last_publish_error,
+        )
+        return False
+
     def _publish(self, event: dict[str, Any]) -> None:
         if self.publisher is None:
             return
-        try:
-            self.publisher.publish_event(event)
-        except Exception as exc:
-            self.last_publish_error = str(exc)
+        # Replay in order only after adopting a current configuration. Never
+        # rewrite the original UUID or version when retrying an alarm.
+        config = self.state_machine.config
+        if not self._retry_after_refresh and self._config_fresh(self._clock()):
+            while self._pending:
+                pending = self._pending[0]
+                if pending["config_version"] != config.config_version:
+                    self._drop_event(pending, "config_version_changed")
+                elif not config.is_armed and pending["alarm_level"] in _ALARM_LEVELS:
+                    self._drop_event(pending, "disarmed")
+                elif not self._try_publish(pending):
+                    break
+                self._pending.popleft()
+        if not self._pending and self._try_publish(event):
+            return
+        self._pending.append(dict(event))
+        if len(self._pending) > _PENDING_LIMIT:
+            index = next(
+                (
+                    i
+                    for i, item in enumerate(self._pending)
+                    if item["alarm_level"] == "NONE"
+                ),
+                0,
+            )
+            self._drop_event(self._pending[index], "queue_full")
+            del self._pending[index]
 
     def heartbeat_payload(
         self, now: float | None = None, config_fresh: bool | None = None
@@ -381,15 +480,20 @@ class VisionPipeline:
     def _maybe_heartbeat(self, now: float, config_fresh: bool) -> None:
         if self.publisher is None:
             return
-        if (
-            self._last_heartbeat is not None
-            and (now - self._last_heartbeat) < self._heartbeat_interval
-        ):
-            return
-        self._last_heartbeat = now
+        with self._heartbeat_lock:
+            if (
+                self._last_heartbeat is not None
+                and (now - self._last_heartbeat) < self._heartbeat_interval
+            ):
+                return
+            self._last_heartbeat = now
         payload = self.heartbeat_payload(now, config_fresh=config_fresh)
         try:
-            self.publisher.publish_heartbeat(payload)
+            if not self.publisher.publish_heartbeat(payload):
+                self.last_publish_error = (
+                    getattr(self.publisher, "last_error", None)
+                    or "heartbeat_publish_failed"
+                )
         except Exception as exc:
             self.last_publish_error = str(exc)
 
@@ -399,10 +503,10 @@ class VisionPipeline:
         ts: float,
         now: float,
         config_fresh: bool,
-        frame: np.ndarray | None,
-        capture_utc: Any,
+        frame_info: dict[str, Any],
         quality_reason: str,
     ) -> dict[str, Any]:
+        self.last_raw_score = None
         event = self.state_machine.process(
             timestamp=ts,
             pose_label="unknown",
@@ -412,8 +516,7 @@ class VisionPipeline:
         )
         event = self._enrich_event(
             event,
-            frame=frame,
-            capture_utc=capture_utc,
+            frame_info=frame_info,
             quality_reason=quality_reason,
         )
         self.last_quality_reason = quality_reason
@@ -434,8 +537,6 @@ class VisionPipeline:
         ts = float(
             frame_info.get("capture_monotonic", frame_info.get("monotonic", now_val))
         )
-        capture_utc = frame_info.get("capture_utc")
-
         reset_reason = frame_info.get("reason") if frame_info.get("reset") else None
         if (
             media_time is not None
@@ -443,8 +544,8 @@ class VisionPipeline:
             and float(media_time) < self._last_media_time
         ):
             reset_reason = "time_rollback"
-        if reset_reason:
-            self.reset(str(reset_reason))
+        if reset_reason or frame is None:
+            self.reset(str(reset_reason or "no_frame"))
 
         if frame is None:
             self._input_ok = False
@@ -453,8 +554,7 @@ class VisionPipeline:
                 ts=ts,
                 now=now_val,
                 config_fresh=config_fresh,
-                frame=None,
-                capture_utc=capture_utc,
+                frame_info=frame_info,
                 quality_reason=str(reset_reason or "no_frame"),
             )
 
@@ -469,8 +569,7 @@ class VisionPipeline:
                 ts=ts,
                 now=now_val,
                 config_fresh=config_fresh,
-                frame=frame,
-                capture_utc=capture_utc,
+                frame_info=frame_info,
                 quality_reason="invalid_frame",
             )
             self._record_metrics(now_val, started)
@@ -478,6 +577,17 @@ class VisionPipeline:
 
         self._input_ok = True
         self._input_reason = None
+        if not config_fresh or not self.state_machine.config.is_armed:
+            self._clear_tracking()
+            event = self._observe_unknown(
+                ts=ts,
+                now=now_val,
+                config_fresh=config_fresh,
+                frame_info=frame_info,
+                quality_reason="config_stale" if not config_fresh else "disarmed",
+            )
+            self._record_metrics(now_val, started)
+            return event
 
         height, width = int(frame.shape[0]), int(frame.shape[1])
         quality_reason: str | None = None
@@ -486,11 +596,17 @@ class VisionPipeline:
         if self.pose_landmarker is None:
             detect_error = "pose_model_unavailable"
         else:
-            timestamp_ms = int(
-                round(
-                    (float(media_time) if media_time is not None else now_val) * 1000.0
+            # RtspSource selects a MediaPipe clock from the configured input mode.
+            # Keep the legacy media-time fallback for callers that provide frames
+            # directly without the explicit pose timestamp field.
+            pose_time = frame_info.get("pose_timestamp")
+            if pose_time is None:
+                pose_time = (
+                    media_time
+                    if media_time is not None
+                    else frame_info.get("monotonic", ts)
                 )
-            )
+            timestamp_ms = round(float(pose_time) * 1000)
             try:
                 detection = self.pose_landmarker.detect(frame, timestamp_ms)
             except Exception as exc:
@@ -512,8 +628,7 @@ class VisionPipeline:
                 ts=ts,
                 now=now_val,
                 config_fresh=config_fresh,
-                frame=frame,
-                capture_utc=capture_utc,
+                frame_info=frame_info,
                 quality_reason=quality_reason,
             )
             self._record_metrics(now_val, started)
@@ -572,7 +687,14 @@ class VisionPipeline:
             except Exception as exc:
                 quality_reason = f"classifier_error: {exc}"
 
-        if pose_label == "intrusion":
+        if (
+            getattr(self.classifier, "actions_only", False)
+            and pose_label in ("normal", "bend")
+            and self._foot_dwell_start is not None
+            and ts - self._foot_dwell_start >= self._dwell_sec
+        ):
+            pose_label = "intrusion"
+        elif pose_label == "intrusion":
             if self.region_polygon is None:
                 pose_label, pose_conf = "unknown", 0.0
                 quality_reason = "region_unconfigured"
@@ -596,7 +718,9 @@ class VisionPipeline:
                 rgb = cv2.cvtColor(np.asarray(frame), cv2.COLOR_BGR2RGB)
                 result = self.depth_estimator.predict(rgb, bbox)
                 if isinstance(result, dict):
-                    raw_score = result.get("raw_score")
+                    raw = result.get("raw_score")
+                    if raw is not None and math.isfinite(float(raw)):
+                        raw_score = float(raw)
                     value = result.get("depth_score")
                     if (
                         value is not None
@@ -623,10 +747,10 @@ class VisionPipeline:
         )
         event = self._enrich_event(
             event,
-            frame=frame,
-            capture_utc=capture_utc,
+            frame_info=frame_info,
             quality_reason=quality_reason,
         )
+        event["raw_score"] = raw_score
         self.last_quality_reason = quality_reason
         self.last_event = event
         self._publish(event)
@@ -635,10 +759,11 @@ class VisionPipeline:
         return event
 
     def _record_metrics(self, now: float, started: float) -> None:
-        self.processed_frames += 1
         elapsed_ms = max(0.0, (self._perf_counter() - started) * 1000.0)
-        self._latencies_ms.append(elapsed_ms)
-        self._frame_times.append(float(now))
+        with self._metrics_lock:
+            self.processed_frames += 1
+            self._latencies_ms.append(elapsed_ms)
+            self._frame_times.append(float(now))
 
 
 class VisionRuntime:

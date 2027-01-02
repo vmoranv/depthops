@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import math
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -10,6 +13,8 @@ import numpy as np
 
 _DEFAULT_MEAN = (0.485, 0.456, 0.406)
 _DEFAULT_STD = (0.229, 0.224, 0.225)
+DEPTH_PREPROCESS_VERSION = "rgb-imagenet-letterbox-roi15-v1"
+DEPTH_QUANTILES = {"p50": 0.5, "p75": 0.75}
 _REQUIRED_CALIBRATION_KEYS = (
     "schema_version",
     "version",
@@ -222,6 +227,20 @@ def make_calibration(
     }
 
 
+def model_sha256(path: str | Path) -> str:
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _finite_number(value: Any) -> bool:
+    if type(value) not in (float, int):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def validate_calibration(calibration: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(calibration, dict):
         raise ValueError("calibration must be a dict")
@@ -230,21 +249,52 @@ def validate_calibration(calibration: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"missing calibration fields: {', '.join(missing)}")
     if calibration["schema_version"] != "1.0":
         raise ValueError("unsupported calibration schema_version")
-    anchors = calibration["anchors"]
-    if not isinstance(anchors, dict) or not all(
-        name in anchors for name in ("far", "mid", "near")
+    for key in ("version", "device_id", "created_at"):
+        if not isinstance(calibration[key], str) or not calibration[key].strip():
+            raise ValueError(f"invalid {key}")
+    datetime.fromisoformat(calibration["created_at"])
+    if calibration["aggregation"] not in ("p50", "p75"):
+        raise ValueError("unsupported depth aggregation")
+    if calibration.get("direction", "increasing") not in ("increasing", "decreasing"):
+        raise ValueError("invalid depth direction")
+    if "model_sha256" in calibration and (
+        not isinstance(calibration["model_sha256"], str)
+        or not re.fullmatch(r"[0-9a-f]{64}", calibration["model_sha256"])
     ):
-        raise ValueError("invalid anchors")
-    try:
-        far = float(anchors["far"])
-        mid = float(anchors["mid"])
-        near = float(anchors["near"])
-    except (TypeError, ValueError) as exc:
-        raise ValueError("invalid anchors") from exc
-    if not all(np.isfinite(v) for v in (far, mid, near)):
-        raise ValueError("invalid anchors")
-    if not far < mid < near:
-        raise ValueError("anchor order must satisfy far < mid < near")
+        raise ValueError("invalid depth model hash")
+    if (
+        calibration.get("preprocess_version", DEPTH_PREPROCESS_VERSION)
+        != DEPTH_PREPROCESS_VERSION
+    ):
+        raise ValueError("incompatible depth preprocessing")
+    if "target_hw" in calibration:
+        dims = calibration["target_hw"]
+        if (
+            not isinstance(dims, list)
+            or len(dims) != 2
+            or any(type(v) is not int or v <= 0 or v % 14 for v in dims)
+        ):
+            raise ValueError("invalid target_hw")
+    for key in ("anchors", "sample_counts", "iqr"):
+        if not isinstance(calibration[key], dict):
+            raise ValueError(f"invalid {key}")
+    previous_high = None
+    for name in ("far", "mid", "near"):
+        count = calibration["sample_counts"].get(name)
+        if type(count) is not int or count < 30:
+            raise ValueError(f"need at least 30 finite samples for {name}")
+        anchor = calibration["anchors"].get(name)
+        bounds = calibration["iqr"].get(name)
+        if (
+            not isinstance(bounds, list)
+            or len(bounds) != 2
+            or not all(_finite_number(v) for v in (anchor, *bounds))
+            or not bounds[0] <= anchor <= bounds[1]
+        ):
+            raise ValueError(f"invalid anchor or IQR for {name}")
+        if previous_high is not None and bounds[0] <= previous_high:
+            raise ValueError("adjacent anchor IQR ranges overlap or are out of order")
+        previous_high = bounds[1]
     return calibration
 
 
