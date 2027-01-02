@@ -30,7 +30,7 @@ python scripts/run_benchmark.py --name pose-m2 --stage M2 --repeat 3 `
 
 ## 冻结矩阵与模型基准
 
-`benchmarks/frozen_matrix.json` 由成员 A 冻结，包含 6 条 A 主责用例（`M1-RTSP-DUAL-READ`、`M2-POSE-EXPORT`、`M2-DEPTH-CALIB`、`M3-STATE-MACHINE`、`M6-RESOURCE-30MIN`、`M6-ABLATION`）。每条记录 `stage`、`owner`、`requirement`、`input_hash`、`config_version`、`model_version`、`target`、`measured`、`denominator`、`provider`、`status`、`exception` 和 `retest`；当前全部为 `pending` 且 `measured=null`，没有实测结果。
+`benchmarks/frozen_matrix.json` 由成员 A 冻结，包含 6 条 A 主责用例（`M1-RTSP-DUAL-READ`、`M2-POSE-EXPORT`、`M2-DEPTH-CALIB`、`M3-STATE-MACHINE`、`M6-RESOURCE-30MIN`、`M6-ABLATION`）。每条记录 `stage`、`owner`、`requirement`、`input_hash`、`config_version`、`model_version`、`target`、`measured`、`denominator`、`provider`、`status`、`exception` 和 `retest`。当前矩阵已填入真实公开数据、GPU 联调和回放结果。M2-POSE-EXPORT、M2-DEPTH-CALIB、M3-STATE-MACHINE、M6-ABLATION、M6-RESOURCE-30MIN 为 PASS。M1-RTSP-DUAL-READ 仍为 FAIL，公开多片段实验已覆盖跨段和断流恢复，但没有真实摄像头切换，且 VLC 记录了重开、丢帧和 discontinuity。M6-RESOURCE-30MIN 的 6 FPS 复验完成 1800 秒，实测 5.5667 FPS，360 次健康轮询成功，另有 1 次短暂 HTTP 探针超时。详细证据见 `artifacts/role-a-e2e/replay-c8707890/`、`artifacts/role-a-m1/m1-multisegment-t053935z/`、`artifacts/depth-validation/REPORT.md` 和 `artifacts/role-a-four/`。
 
 `python scripts/model_benchmark.py` 用 ONNX Runtime 预热 2 次后重复运行并输出 JSON，默认目标 P95 为姿态 50 ms、深度 500 ms，当前固定使用 `CPUExecutionProvider`。
 
